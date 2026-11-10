@@ -10,13 +10,6 @@ import { ACCENTS, ACCENT_LABELS, WALLPAPERS } from '@shared/appearance'
 const rangeFill = (value: number, min: number, max: number): CSSProperties =>
   ({ '--fill': `${Math.round(((value - min) / Math.max(1, max - min)) * 100)}%` }) as CSSProperties
 
-const SPACE_THEME_TO_WALLPAPER: Record<string, string> = {
-  default: 'nebula',
-  constellations: 'starfield',
-  nebula: 'nebula',
-  scifi: 'grid',
-  myth: 'aurora',
-}
 const SPACE_THEMES: { id: string; name: string; preview: string }[] = [
   {
     id: 'default',
@@ -86,13 +79,10 @@ export function SettingsPage(): JSX.Element {
   )
 
   const selectTheme = useCallback((id: string): void => {
+    // Themes and wallpapers are independent now; picking a theme must not
+    // overwrite a wallpaper preset the user explicitly chose.
     setSpaceTheme(id)
-    // Deliberate wallpaper choices (custom media, none) must not be wiped by
-    // picking a theme; only seed the preset for untouched defaults.
-    if (!['custom', 'none'].includes(boot.settings.wallpaper)) {
-      void setSetting({ wallpaper: (SPACE_THEME_TO_WALLPAPER[id] ?? 'nebula') as Settings['wallpaper'] })
-    }
-  }, [boot.settings.wallpaper, setSetting])
+  }, [])
 
   const wallTimer = useRef<number | undefined>(undefined)
   const wallPending = useRef<Partial<Settings>>({})
@@ -106,6 +96,13 @@ export function SettingsPage(): JSX.Element {
       wallPending.current = {}
       void setSetting(pending)
     }, 140)
+  }, [setSetting])
+
+  useEffect(() => () => {
+    window.clearTimeout(wallTimer.current)
+    // Flush the pending tuning instead of dropping the last drag when the
+    // user navigates away inside the debounce window.
+    if (Object.keys(wallPending.current).length > 0) void setSetting(wallPending.current)
   }, [setSetting])
 
   const chooseJava = async (): Promise<void> => {
@@ -495,6 +492,7 @@ export function SettingsPage(): JSX.Element {
                     className={`swatch ${boot.settings.accent === color ? 'active' : ''}`}
                     style={{ background: color }}
                     aria-label={`Use ${name} accent`}
+                    aria-pressed={boot.settings.accent === color}
                     title={`Use ${name} accent`}
                     onClick={() => void setSetting({ accent: color })}
                   >
@@ -697,3 +695,4 @@ const ToggleRow = memo(function ToggleRow({
     </div>
   )
 })
+

@@ -202,7 +202,7 @@ export function ModDetailModal({
               </div>
 
               {detail.gallery.length > 1 && (
-                <div className="mod-detail-gallery" role="tablist" aria-label="Gallery">
+                <div className="mod-detail-gallery" aria-label="Gallery">
                   {detail.gallery.map((image, index) => (
                     <button
                       key={image.url}

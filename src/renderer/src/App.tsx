@@ -488,6 +488,7 @@ export default function App(): JSX.Element {
         <div className="polaris-star" aria-hidden="true" />
         <div className="shooting-star-2" aria-hidden="true" />
         <Wallpaper />
+        <div className="scene-wash" aria-hidden="true" />
         <TitleBar />
         <Sidebar />
         <main className="main" ref={mainRef}>

@@ -48,8 +48,8 @@ export function accentInk(accent: string): string {
   const contrast = (l1: number, l2: number): number =>
     (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
   const onWhite = contrast(luma, 1)
-  const onInk = contrast(luma, 0.00477)
-  return onInk > onWhite ? '#0c0f16' : '#ffffff'
+  const onInk = contrast(luma, 0.002108)
+  return onInk > onWhite ? '#05070c' : '#ffffff'
 }
 
 export function wallpaperLabel(id: WallpaperPreset): string {

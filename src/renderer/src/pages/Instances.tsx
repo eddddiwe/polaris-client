@@ -256,17 +256,7 @@ const InstanceCard = memo(function InstanceCard({
     <article
       className={`instance-card ${instance.running ? 'running' : ''}`}
       style={{ '--card-accent': instance.accent } as CSSProperties}
-      role="link"
-      tabIndex={0}
-      aria-label={`Open ${instance.name}`}
       onClick={() => onOpen(instance.id)}
-      onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) return
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          onOpen(instance.id)
-        }
-      }}
     >
       <div className="instance-banner">
         <span className="instance-glow" />
@@ -290,8 +280,19 @@ const InstanceCard = memo(function InstanceCard({
       </div>
       <div className="instance-body">
         <div className="instance-title">
-          <div>
-            <h3>{instance.name}</h3>
+          <div className="instance-open-wrap">
+            <h3>
+              <button
+                className="instance-open"
+                aria-label={`Open ${instance.name}`}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onOpen(instance.id)
+                }}
+              >
+                {instance.name}
+              </button>
+            </h3>
             <span>
               {instance.kind === 'server'
                 ? `${instance.modCount} mods · port ${instance.port ?? 25565}`

@@ -840,7 +840,6 @@ p {
 
 .btn:active:not(:disabled) {
   transform: translateY(0) scale(0.985);
-  filter: brightness(0.94);
 }
 
 .btn:disabled {
@@ -1873,6 +1872,37 @@ button:focus-visible {
   margin-top: 3px;
   font-size: 10.5px;
   color: var(--muted);
+}
+
+/* Real buttons for the primary open action keep keyboard parity without
+   nesting interactive controls inside a role="link" container. */
+.instance-open,
+.recent-open {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.instance-open {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.instance-open-wrap {
+  flex: 1;
+  min-width: 0;
 }
 
 .instance-title .icon-btn {
@@ -6420,8 +6450,34 @@ nav, .sidebar, .topbar {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.18);
 }
+/* Theme scenery layer: sits above the wallpaper and below the content so the
+   selected space theme is actually visible with any wallpaper preset. */
+.scene-wash {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 1;
+}
+
+body[data-wallpaper='custom'] .scene-wash {
+  display: none;
+}
+
+body[data-reduce-motion='true'] .scene-wash,
+body[data-game-running='true'] .scene-wash,
+body[data-window-hidden='true'] .scene-wash {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-wash {
+    animation: none !important;
+  }
+}
+
 /* === Theme: Star Constellations === */
-body[data-theme="constellations"]::before {
+body[data-theme="constellations"] .scene-wash {
   background:
     radial-gradient(ellipse 110% 55% at 50% -6%, rgba(var(--tint-rgb), 0.2) 0%, transparent 58%),
     radial-gradient(ellipse 55% 42% at 16% 84%, rgba(var(--tint2-rgb), 0.12) 0%, transparent 55%),
@@ -6472,7 +6528,7 @@ body[data-theme="constellations"] .star-field::after {
 
 
 /* === Theme: Atmospheric Nebula === */
-body[data-theme="nebula"]::before {
+body[data-theme="nebula"] .scene-wash {
   background:
     radial-gradient(52% 44% at 20% 22%, rgba(var(--tint-rgb), 0.36) 0%, transparent 62%),
     radial-gradient(44% 36% at 72% 14%, rgba(var(--tint2-rgb), 0.24) 0%, transparent 60%),
@@ -6492,7 +6548,7 @@ body[data-theme="nebula"]::before {
 }
 
 /* === Theme: High Tech Sci-Fi === */
-body[data-theme="scifi"]::before {
+body[data-theme="scifi"] .scene-wash {
   background:
     linear-gradient(rgba(var(--tint-rgb), 0.09) 1px, transparent 1px),
     linear-gradient(90deg, rgba(var(--tint2-rgb), 0.07) 1px, transparent 1px),
@@ -6513,7 +6569,8 @@ body[data-theme="scifi"] .star-field {
 }
 
 /* === Theme: Cosmic Myth & Ancient Space === */
-body[data-theme="myth"]::before {
+body[data-theme="myth"] .scene-wash {
+  inset: -40%;
   background:
     radial-gradient(20% 16% at 50% 46%, rgba(251, 191, 36, 0.16) 0%, transparent 55%),
     radial-gradient(46% 36% at 30% 24%, rgba(251, 191, 36, 0.18) 0%, transparent 60%),
@@ -6673,7 +6730,6 @@ h2,
 }
 .btn:active:not(:disabled) {
   transform: translateY(0) scale(0.984);
-  filter: brightness(0.94);
 }
 .btn:disabled {
   transform: none;
@@ -6759,7 +6815,6 @@ h2,
 }
 .btn-play:active:not(:disabled) {
   transform: translateY(0) scale(0.985);
-  filter: brightness(0.94);
 }
 .btn-play {
   will-change: transform;

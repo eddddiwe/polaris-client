@@ -101,7 +101,7 @@ export function InstancePage(): JSX.Element {
         </div>
       </header>
 
-      <nav className="tabs" role="tablist">
+      <nav className="tabs">
         {(
           [
             ['overview', 'Overview'],
@@ -114,8 +114,7 @@ export function InstancePage(): JSX.Element {
             key={id}
             className={tab === id ? 'active' : ''}
             onClick={() => selectTab(id)}
-            role="tab"
-            aria-selected={tab === id}
+            aria-current={tab === id ? 'page' : undefined}
           >
             {label}
           </button>

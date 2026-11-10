@@ -35,6 +35,7 @@
     "dist:linux:rpm": "node scripts/dist.cjs linux-rpm",
     "sync:download": "node scripts/sync-site-download.cjs",
     "check:release": "node scripts/check-release-metadata.cjs",
+    "verify:package": "node scripts/verify-package.cjs",
     "release:win": "npm run dist:win && npm run sync:download && npm run build:site",
     "release:site": "npm run sync:download && npm run build:site"
   },
@@ -62,7 +63,7 @@
   "build": {
     "appId": "dev.polaris.client",
     "productName": "Polaris Client",
-    "copyright": "Copyright Â© 2026 Polaris Client Contributors",
+    "copyright": "Copyright © 2026 Polaris Client Contributors",
     "artifactName": "Polaris-Client-${version}-${os}-${arch}.${ext}",
     "directories": {
       "output": "dist",
