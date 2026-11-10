@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react'
 import type { Bootstrap, InstanceDetail, LaunchState, ProgressEvent, Settings } from '@shared/types'
 import type { PolarisAPI } from '@shared/api'
+import { accentInk, hexRgb } from '@shared/appearance'
 import { AppContext, beginRequest, errorMessage, type Page, type Toast, type ToastKind, type ConfirmFn, type ConfirmOptions } from './context'
 import { loadPage, preloadPage } from './routes'
 import { TitleBar } from './components/TitleBar'
@@ -135,11 +136,6 @@ function ProgressDockHost({ api }: { api: PolarisAPI }): JSX.Element | null {
 }
 
 export default function App(): JSX.Element {
-  // Apply saved space theme
-  if (typeof document !== 'undefined') {
-    const savedTheme = localStorage.getItem('polaris-space-theme') || 'default'
-    document.body.setAttribute('data-theme', savedTheme)
-  }
 
   let api: PolarisAPI
   try {
@@ -322,7 +318,16 @@ export default function App(): JSX.Element {
     body.dataset.reduceMotion = String(boot.settings.reduceMotion)
     body.dataset.wallpaper = boot.settings.wallpaper
     document.documentElement.style.setProperty('--accent', boot.settings.accent)
+    document.documentElement.style.setProperty('--tint-rgb', hexRgb(boot.settings.accent))
+    document.documentElement.style.setProperty('--accent-ink', accentInk(boot.settings.accent))
   }, [boot, gameRunning])
+
+  // The saved space theme is applied on boot; Settings writes it whenever
+  // the user picks a theme.
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    document.body.dataset.theme = localStorage.getItem('polaris-space-theme') || 'default'
+  }, [boot])
 
   // The cosmic backdrop is always-on CSS animation. Flag hidden/minimized
   // windows so CSS can park it instead of compositing full-screen effects.
@@ -478,7 +483,7 @@ export default function App(): JSX.Element {
         openAccount: () => setAccountOpen(true)
       }}
     >
-      <div className="app" style={style} data-wallpaper={boot.settings.wallpaper}>
+      <div className="app" style={style}>
         <div className="star-field" aria-hidden="true" />
         <div className="polaris-star" aria-hidden="true" />
         <div className="shooting-star-2" aria-hidden="true" />

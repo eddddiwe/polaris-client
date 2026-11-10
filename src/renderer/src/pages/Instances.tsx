@@ -256,7 +256,17 @@ const InstanceCard = memo(function InstanceCard({
     <article
       className={`instance-card ${instance.running ? 'running' : ''}`}
       style={{ '--card-accent': instance.accent } as CSSProperties}
+      role="link"
+      tabIndex={0}
+      aria-label={`Open ${instance.name}`}
       onClick={() => onOpen(instance.id)}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onOpen(instance.id)
+        }
+      }}
     >
       <div className="instance-banner">
         <span className="instance-glow" />

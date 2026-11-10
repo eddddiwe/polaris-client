@@ -336,7 +336,20 @@ export function HomePage(): JSX.Element {
         </div>
         <div className="recent-list">
           {instances.slice(0, 3).map((instance) => (
-            <div key={instance.id} className="recent-row" onClick={() => navigate('instance', instance.id)}>
+            <div
+              key={instance.id}
+              className="recent-row"
+              role="link"
+              tabIndex={0}
+              onClick={() => navigate('instance', instance.id)}
+              onKeyDown={(event) => {
+                if (event.target !== event.currentTarget) return
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  navigate('instance', instance.id)
+                }
+              }}
+            >
               <span className="recent-mark" style={{ background: `linear-gradient(135deg, ${instance.accent}, #0d0f1a)` }}>
                 {instance.name.slice(0, 1).toUpperCase()}
               </span>

@@ -1,11 +1,11 @@
-import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Settings } from '@shared/types'
 import { errorMessage, useApp } from '../context'
 import { Icon, PolarisMark, type IconName } from '../components/Icons'
 import { CosmeticBadge } from '../components/Cosmetics'
 import { SkinAvatar } from '../components/SkinAvatar'
 import { Switch } from '../components/Feedback'
-import { ACCENTS, WALLPAPERS } from '@shared/appearance'
+import { ACCENTS, ACCENT_LABELS, WALLPAPERS } from '@shared/appearance'
 
 const rangeFill = (value: number, min: number, max: number): CSSProperties =>
   ({ '--fill': `${Math.round(((value - min) / Math.max(1, max - min)) * 100)}%` }) as CSSProperties
@@ -67,7 +67,25 @@ export function SettingsPage(): JSX.Element {
 
   const selectTheme = useCallback((id: string): void => {
     setSpaceTheme(id)
-    void setSetting({ wallpaper: (SPACE_THEME_TO_WALLPAPER[id] ?? 'nebula') as Settings['wallpaper'] })
+    // Deliberate wallpaper choices (custom media, none) must not be wiped by
+    // picking a theme; only seed the preset for untouched defaults.
+    if (!['custom', 'none'].includes(boot.settings.wallpaper)) {
+      void setSetting({ wallpaper: (SPACE_THEME_TO_WALLPAPER[id] ?? 'nebula') as Settings['wallpaper'] })
+    }
+  }, [boot.settings.wallpaper, setSetting])
+
+  const wallTimer = useRef<number | undefined>(undefined)
+  const wallPending = useRef<Partial<Settings>>({})
+  const applyTuning = useCallback((patch: Partial<Settings>) => {
+    // Merge instead of replace: dragging Dim then Blur inside the debounce
+    // window must persist both values.
+    wallPending.current = { ...wallPending.current, ...patch }
+    window.clearTimeout(wallTimer.current)
+    wallTimer.current = window.setTimeout(() => {
+      const pending = wallPending.current
+      wallPending.current = {}
+      void setSetting(pending)
+    }, 140)
   }, [setSetting])
 
   const chooseJava = async (): Promise<void> => {
@@ -110,12 +128,17 @@ export function SettingsPage(): JSX.Element {
 
   const saveWallpaper = async (): Promise<void> => {
     const url = wallpaperUrl.trim()
-    if (url && !/^https?:\/\//i.test(url)) {
-      toast('Wallpaper URL must start with http:// or https://', 'error')
+    const lowered = url.toLowerCase()
+    // Normalize to https: the CSP only serves remote media over https, so
+    // the saved value is the one that will actually render.
+    let normalized = url
+    if (lowered.startsWith('http://')) normalized = 'https://' + url.slice(7)
+    if (normalized !== '' && !normalized.toLowerCase().startsWith('https://')) {
+      toast('Wallpaper URL must be a direct https:// media link', 'error')
       return
     }
-    await setSetting({ wallpaperUrl: url, wallpaperDim: wallDim, wallpaperBlur: wallBlur })
-    toast('Wallpaper saved', 'success')
+    await setSetting({ wallpaperUrl: normalized })
+    toast(normalized ? 'Custom wallpaper applied' : 'Custom wallpaper cleared', 'success')
   }
 
   const removeAccount = async (id: string, name: string): Promise<void> => {
@@ -431,19 +454,12 @@ export function SettingsPage(): JSX.Element {
         )}
 
         {activeSection === 'appearance' && (
-        <section className="panel appearance-panel" id="settings-appearance">
+
+<section className="panel appearance-panel" id="settings-appearance">
           <div className="panel-head">
             <div>
               <span className="eyebrow">Appearance</span>
               <h2>Space Theme</h2>
-            </div>
-          </div>
-          <div className="settings-rows">
-            <div className="setting-row">
-              <div>
-                <strong>Cosmic Theme</strong>
-                <p>Choose your space aesthetic</p>
-              </div>
             </div>
           </div>
           <ThemeGrid theme={spaceTheme} onSelect={selectTheme} />
@@ -451,19 +467,65 @@ export function SettingsPage(): JSX.Element {
           <div className="field">
             <label>Accent color</label>
             <div className="swatches">
-              {ACCENTS.map((color) => (
+              {ACCENTS.map((color) => {
+                const name = ACCENT_LABELS[color] ?? color
+                return (
+                  <button
+                    key={color}
+                    className={`swatch ${boot.settings.accent === color ? 'active' : ''}`}
+                    style={{ background: color }}
+                    aria-label={`Use ${name} accent`}
+                    title={`Use ${name} accent`}
+                    onClick={() => void setSetting({ accent: color })}
+                  >
+                    {boot.settings.accent === color && <Icon name="check" size={14} />}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="field">
+            <label>Wallpaper</label>
+            <div className="wallpaper-grid">
+              {WALLPAPERS.map((preset) => (
                 <button
-                  key={color}
-                  className={`swatch ${boot.settings.accent === color ? 'active' : ''}`}
-                  style={{ background: color }}
-                  aria-label={`Use ${color}`}
-                  onClick={() => void setSetting({ accent: color })}
+                  key={preset.id}
+                  className={`wallpaper-choice ${boot.settings.wallpaper === preset.id ? 'active' : ''}`}
+                  aria-pressed={boot.settings.wallpaper === preset.id}
+                  onClick={() => void setSetting({ wallpaper: preset.id })}
                 >
-                  {boot.settings.accent === color && <Icon name="check" size={14} />}
+                  <span className={`wallpaper-thumb wp-${preset.id}`} aria-hidden="true" />
+                  <strong>{preset.name}</strong>
+                  <small>{preset.blurb}</small>
+                  {boot.settings.wallpaper === preset.id && (
+                    <span className="wallpaper-check"><Icon name="check" size={12} /></span>
+                  )}
                 </button>
               ))}
             </div>
           </div>
+
+          {boot.settings.wallpaper === 'custom' && (
+            <div className="field">
+              <label className="label-row">
+                <span>Media URL</span>
+              </label>
+              <div className="wallpaper-url-row">
+                <input
+                  value={wallpaperUrl}
+                  placeholder="https://example.com/nebula.gif"
+                  onChange={(event) => setWallpaperUrl(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') void saveWallpaper()
+                  }}
+                />
+                <button className="btn btn-soft btn-sm" onClick={() => void saveWallpaper()}>
+                  Apply
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="wallpaper-tuning">
             <div className="field">
@@ -478,7 +540,11 @@ export function SettingsPage(): JSX.Element {
                 step={5}
                 value={wallDim}
                 style={rangeFill(wallDim, 0, 90)}
-                onChange={(event) => setWallDim(Number(event.target.value))}
+                onChange={(event) => {
+                  const value = Number(event.target.value)
+                  setWallDim(value)
+                  applyTuning({ wallpaperDim: value })
+                }}
               />
             </div>
             <div className="field">
@@ -493,24 +559,19 @@ export function SettingsPage(): JSX.Element {
                 step={1}
                 value={wallBlur}
                 style={rangeFill(wallBlur, 0, 30)}
-                onChange={(event) => setWallBlur(Number(event.target.value))}
+                onChange={(event) => {
+                  const value = Number(event.target.value)
+                  setWallBlur(value)
+                  applyTuning({ wallpaperBlur: value })
+                }}
               />
             </div>
-          </div>
-
-          <div className="panel-actions">
-            <button
-              className="btn btn-soft btn-sm"
-              onClick={() => void setSetting({ wallpaperDim: wallDim, wallpaperBlur: wallBlur })}
-            >
-              <Icon name="check" size={14} /> Save tuning
-            </button>
           </div>
 
           <div className="settings-rows">
             <ToggleRow
               title="Animated wallpaper"
-              body="Let built-in scenes and video wallpapers move."
+              body="Let the star field, aurora and gradients move."
               checked={boot.settings.wallpaperMotion}
               onChange={toggles.wallpaperMotion}
             />
@@ -525,6 +586,7 @@ export function SettingsPage(): JSX.Element {
         )}
 
       </div>
+
 
       {activeSection === 'about' && (
       <section className="about-card" id="settings-about">
