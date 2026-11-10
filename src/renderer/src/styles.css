@@ -6423,59 +6423,89 @@ nav, .sidebar, .topbar {
 /* === Theme: Star Constellations === */
 body[data-theme="constellations"]::before {
   background:
-    radial-gradient(ellipse 100% 50% at 50% 0%, rgba(var(--tint-rgb), 0.15) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 40% at 20% 80%, rgba(var(--tint2-rgb), 0.08) 0%, transparent 50%);
+    radial-gradient(ellipse 110% 55% at 50% -6%, rgba(var(--tint-rgb), 0.2) 0%, transparent 58%),
+    radial-gradient(ellipse 55% 42% at 16% 84%, rgba(var(--tint2-rgb), 0.12) 0%, transparent 55%),
+    radial-gradient(ellipse 44% 34% at 84% 22%, rgba(59, 130, 246, 0.1) 0%, transparent 55%),
+    radial-gradient(ellipse 90% 60% at 50% 118%, rgba(4, 5, 12, 0.55), transparent 70%);
+  /* Keep ambient cost in line with the transform/opacity-only posture:
+     the base body wash's filter animation must not leak onto theme layers. */
+  animation: none;
 }
 
 body[data-theme="constellations"] .star-field {
   background-image:
-    radial-gradient(2px 2px at 25% 20%, rgba(255,255,255,0.9), transparent),
-    radial-gradient(1.5px 1.5px at 28% 22%, rgba(255,255,255,0.7), transparent),
-    radial-gradient(2px 2px at 32% 25%, rgba(255,255,255,0.8), transparent),
-    radial-gradient(1.5px 1.5px at 30% 28%, rgba(255,255,255,0.6), transparent),
-    radial-gradient(2px 2px at 26% 30%, rgba(255,255,255,0.7), transparent),
-    radial-gradient(1.5px 1.5px at 22% 28%, rgba(255,255,255,0.5), transparent),
-    radial-gradient(2px 2px at 70% 35%, rgba(255,255,255,0.8), transparent),
-    radial-gradient(2px 2px at 72% 40%, rgba(255,255,255,0.7), transparent),
-    radial-gradient(1.5px 1.5px at 68% 42%, rgba(255,255,255,0.6), transparent),
-    radial-gradient(2px 2px at 74% 38%, rgba(var(--tint2-rgb),0.7), transparent),
-    radial-gradient(1.5px 1.5px at 15% 15%, rgba(255,255,255,0.6), transparent),
-    radial-gradient(2px 2px at 18% 12%, rgba(255,255,255,0.7), transparent),
-    radial-gradient(1.5px 1.5px at 21% 16%, rgba(255,255,255,0.5), transparent);
+    radial-gradient(2px 2px at 22% 24%, rgba(255, 255, 255, 0.95), transparent 100%),
+    radial-gradient(1.4px 1.4px at 27% 28%, rgba(255, 255, 255, 0.7), transparent 100%),
+    radial-gradient(1.8px 1.8px at 33% 23%, rgba(255, 255, 255, 0.9), transparent 100%),
+    radial-gradient(1.4px 1.4px at 39% 29%, rgba(196, 181, 253, 0.8), transparent 100%),
+    radial-gradient(2px 2px at 44% 22%, rgba(255, 255, 255, 0.75), transparent 100%),
+    radial-gradient(2px 2px at 63% 40%, rgba(255, 255, 255, 0.9), transparent 100%),
+    radial-gradient(1.4px 1.4px at 69% 46%, rgba(255, 255, 255, 0.65), transparent 100%),
+    radial-gradient(1.8px 1.8px at 75% 38%, rgba(255, 255, 255, 0.85), transparent 100%),
+    radial-gradient(2px 2px at 81% 49%, rgba(103, 232, 249, 0.9), transparent 100%),
+    radial-gradient(1.4px 1.4px at 87% 42%, rgba(196, 181, 253, 0.7), transparent 100%),
+    radial-gradient(1.2px 1.2px at 8% 66%, rgba(255, 255, 255, 0.4), transparent 100%),
+    radial-gradient(1.2px 1.2px at 16% 82%, rgba(255, 255, 255, 0.35), transparent 100%),
+    radial-gradient(1.4px 1.4px at 37% 84%, rgba(255, 255, 255, 0.45), transparent 100%),
+    radial-gradient(1.2px 1.2px at 58% 72%, rgba(255, 255, 255, 0.4), transparent 100%),
+    radial-gradient(1.4px 1.4px at 72% 88%, rgba(255, 255, 255, 0.45), transparent 100%),
+    radial-gradient(1.2px 1.2px at 92% 76%, rgba(255, 255, 255, 0.4), transparent 100%),
+    radial-gradient(1.2px 1.2px at 48% 58%, rgba(255, 255, 255, 0.4), transparent 100%),
+    radial-gradient(1.2px 1.2px at 31% 62%, rgba(255, 255, 255, 0.35), transparent 100%);
   background-size: 100% 100%;
 }
+
+/* Faint constellation lines drawn over the star field */
+body[data-theme="constellations"] .star-field::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(24deg, transparent 20%, rgba(255, 255, 255, 0.1) 20.7%, transparent 21.4%),
+    linear-gradient(148deg, transparent 30%, rgba(255, 255, 255, 0.08) 30.7%, transparent 31.4%),
+    linear-gradient(-12deg, transparent 44%, rgba(103, 232, 249, 0.14) 44.8%, transparent 45.6%),
+    linear-gradient(96deg, transparent 61%, rgba(196, 181, 253, 0.12) 61.7%, transparent 62.4%),
+    linear-gradient(-58deg, transparent 72%, rgba(255, 255, 255, 0.07) 72.6%, transparent 73.2%);
+  opacity: 0.9;
+}
+
 
 /* === Theme: Atmospheric Nebula === */
 body[data-theme="nebula"]::before {
   background:
-    radial-gradient(ellipse 150% 80% at 30% 20%, rgba(var(--tint-rgb), 0.3) 0%, transparent 60%),
-    radial-gradient(ellipse 100% 60% at 70% 10%, rgba(var(--tint2-rgb), 0.2) 0%, transparent 50%),
-    radial-gradient(ellipse 80% 70% at 50% 80%, rgba(var(--tint3-rgb), 0.15) 0%, transparent 55%),
-    radial-gradient(ellipse 60% 50% at 10% 60%, rgba(var(--tint-rgb), 0.12) 0%, transparent 50%),
-    radial-gradient(ellipse 70% 40% at 90% 70%, rgba(59, 130, 246, 0.1) 0%, transparent 45%);
-  animation: nebula-pulse 15s ease-in-out infinite alternate;
+    radial-gradient(52% 44% at 20% 22%, rgba(var(--tint-rgb), 0.36) 0%, transparent 62%),
+    radial-gradient(44% 36% at 72% 14%, rgba(var(--tint2-rgb), 0.24) 0%, transparent 60%),
+    radial-gradient(48% 42% at 78% 72%, rgba(var(--tint3-rgb), 0.22) 0%, transparent 62%),
+    radial-gradient(40% 34% at 20% 76%, rgba(168, 85, 247, 0.2) 0%, transparent 62%),
+    radial-gradient(34% 28% at 50% 48%, rgba(125, 58, 237, 0.16) 0%, transparent 64%),
+    radial-gradient(90% 60% at 50% 4%, rgba(59, 130, 246, 0.14) 0%, transparent 66%),
+    radial-gradient(70% 46% at 50% 116%, rgba(4, 5, 12, 0.5), transparent 70%),
+    radial-gradient(ellipse 130% 70% at 14% 40%, rgba(var(--tint2-rgb), 0.08) 0%, transparent 60%);
+  animation: nebula-pulse 18s ease-in-out infinite alternate;
 }
 
 @keyframes nebula-pulse {
-  0% { opacity: 0.7; filter: hue-rotate(0deg) brightness(1); }
-  50% { opacity: 0.9; filter: hue-rotate(15deg) brightness(1.1); }
-  100% { opacity: 0.75; filter: hue-rotate(-10deg) brightness(0.95); }
+  0% { opacity: 0.72; transform: scale(1) translate3d(0, 0, 0); }
+  50% { opacity: 0.9; transform: scale(1.02) translate3d(0, -0.6%, 0); }
+  100% { opacity: 0.78; transform: scale(1.035) translate3d(0, 0.5%, 0); }
 }
 
 /* === Theme: High Tech Sci-Fi === */
 body[data-theme="scifi"]::before {
   background:
-    linear-gradient(rgba(var(--tint-rgb), 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(var(--tint-rgb), 0.03) 1px, transparent 1px),
-    radial-gradient(ellipse 100% 50% at 50% 0%, rgba(var(--tint2-rgb), 0.15) 0%, transparent 50%),
-    radial-gradient(ellipse 60% 40% at 20% 90%, rgba(var(--tint-rgb), 0.1) 0%, transparent 45%);
-  background-size: 60px 60px, 60px 60px, 100% 100%, 100% 100%;
-  animation: scifi-scan 8s linear infinite;
-}
-
-@keyframes scifi-scan {
-  0% { background-position: 0 0, 0 0, 0 0, 0 0; }
-  100% { background-position: 60px 60px, 60px 60px, 0 0, 0 0; }
+    linear-gradient(rgba(var(--tint-rgb), 0.09) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--tint2-rgb), 0.07) 1px, transparent 1px),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.02) 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse 90% 52% at 50% 104%, rgba(var(--tint2-rgb), 0.3) 0%, transparent 66%),
+    radial-gradient(ellipse 110% 56% at 50% -14%, rgba(var(--tint-rgb), 0.24) 0%, transparent 58%),
+    radial-gradient(38% 30% at 16% 44%, rgba(var(--tint3-rgb), 0.14) 0%, transparent 58%),
+    radial-gradient(ellipse 100% 48% at 50% 2%, rgba(59, 130, 246, 0.18) 0%, transparent 56%);
+  background-size: 56px 56px, 56px 56px, auto, auto, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  /* Match the transform/opacity-only ambient posture; the grid breathes via
+     layers here rather than inheriting the base wash's filter animation. */
+  animation: none;
 }
 
 body[data-theme="scifi"] .star-field {
@@ -6485,17 +6515,19 @@ body[data-theme="scifi"] .star-field {
 /* === Theme: Cosmic Myth & Ancient Space === */
 body[data-theme="myth"]::before {
   background:
-    radial-gradient(circle at 50% 50%, rgba(251, 191, 36, 0.05) 0%, transparent 40%),
-    radial-gradient(circle at 50% 50%, rgba(var(--tint-rgb), 0.08) 20%, transparent 60%),
-    radial-gradient(ellipse 120% 80% at 30% 30%, rgba(var(--tint-rgb), 0.12) 0%, transparent 50%),
-    radial-gradient(ellipse 100% 70% at 70% 70%, rgba(var(--tint3-rgb), 0.1) 0%, transparent 50%),
-    radial-gradient(ellipse 80% 60% at 50% 50%, rgba(59, 130, 246, 0.08) 0%, transparent 45%);
-  animation: myth-rotate 60s linear infinite;
+    radial-gradient(20% 16% at 50% 46%, rgba(251, 191, 36, 0.16) 0%, transparent 55%),
+    radial-gradient(46% 36% at 30% 24%, rgba(251, 191, 36, 0.18) 0%, transparent 60%),
+    radial-gradient(48% 40% at 72% 68%, rgba(217, 70, 239, 0.18) 0%, transparent 62%),
+    radial-gradient(56% 42% at 50% 48%, rgba(168, 85, 247, 0.16) 0%, transparent 62%),
+    radial-gradient(30% 24% at 58% 42%, rgba(59, 130, 246, 0.14) 0%, transparent 58%),
+    radial-gradient(ellipse 120% 70% at 50% -8%, rgba(var(--tint-rgb), 0.12) 0%, transparent 58%),
+    radial-gradient(ellipse 80% 52% at 50% 112%, rgba(24, 10, 6, 0.4), transparent 68%);
+  animation: myth-rotate 90s linear infinite;
 }
 
 @keyframes myth-rotate {
-  0% { transform: rotate(0deg) scale(1); }
-  100% { transform: rotate(360deg) scale(1.1); }
+  0% { transform: rotate(0deg) scale(1.06); }
+  100% { transform: rotate(360deg) scale(1.12); }
 }
 
 body[data-theme="myth"] .polaris-star::after {

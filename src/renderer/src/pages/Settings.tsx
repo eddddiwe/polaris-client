@@ -18,11 +18,31 @@ const SPACE_THEME_TO_WALLPAPER: Record<string, string> = {
   myth: 'aurora',
 }
 const SPACE_THEMES: { id: string; name: string; preview: string }[] = [
-  { id: 'default', name: 'Default (Mixed)', preview: 'radial-gradient(ellipse 120% 80% at 30% 30%, rgba(139,92,246,0.25), transparent 55%), radial-gradient(ellipse 100% 70% at 70% 70%, rgba(34,211,238,0.18), transparent 50%), #05060d' },
-  { id: 'constellations', name: 'Star Constellations', preview: 'radial-gradient(2px 2px at 25% 20%, rgba(255,255,255,0.9), transparent), radial-gradient(2px 2px at 70% 35%, rgba(255,255,255,0.8), transparent), radial-gradient(1.5px 1.5px at 30% 28%, rgba(255,255,255,0.6), transparent), radial-gradient(ellipse 100% 50% at 50% 0%, rgba(139,92,246,0.2), transparent 60%), #05060d' },
-  { id: 'nebula', name: 'Atmospheric Nebula', preview: 'radial-gradient(ellipse 150% 80% at 30% 20%, rgba(139,92,246,0.45), transparent 60%), radial-gradient(ellipse 100% 60% at 70% 10%, rgba(34,211,238,0.3), transparent 50%), radial-gradient(ellipse 80% 70% at 50% 80%, rgba(244,114,182,0.25), transparent 55%), #05060d' },
-  { id: 'scifi', name: 'High-Tech Sci-Fi', preview: 'linear-gradient(rgba(139,92,246,0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(139,92,246,0.12) 1px, transparent 1px), radial-gradient(ellipse 100% 50% at 50% 0%, rgba(34,211,238,0.25), transparent 50%), #05060d' },
-  { id: 'myth', name: 'Cosmic Myth', preview: 'radial-gradient(circle at 50% 50%, rgba(251,191,36,0.12), transparent 40%), radial-gradient(ellipse 120% 80% at 30% 30%, rgba(168,85,247,0.25), transparent 50%), radial-gradient(ellipse 100% 70% at 70% 70%, rgba(244,114,182,0.18), transparent 50%), #05060d' },
+  {
+    id: 'default',
+    name: 'Default (Mixed)',
+    preview: 'radial-gradient(2px 2px at 18% 22%, rgba(255,255,255,0.75), transparent 100%), radial-gradient(1.5px 1.5px at 74% 30%, rgba(255,255,255,0.6), transparent 100%), radial-gradient(1.5px 1.5px at 46% 72%, rgba(255,255,255,0.5), transparent 100%), radial-gradient(2px 2px at 84% 62%, rgba(103,232,249,0.7), transparent 100%), radial-gradient(ellipse 120% 80% at 28% 24%, rgba(139,92,246,0.4), transparent 58%), radial-gradient(ellipse 90% 70% at 76% 78%, rgba(34,211,238,0.28), transparent 55%), radial-gradient(ellipse 60% 44% at 52% 52%, rgba(236,72,153,0.18), transparent 60%), radial-gradient(ellipse 140% 90% at 50% 125%, rgba(13,10,32,0.7), transparent 72%), #05060d'
+  },
+  {
+    id: 'constellations',
+    name: 'Star Constellations',
+    preview: 'radial-gradient(2px 2px at 22% 26%, #ffffff, transparent 100%), radial-gradient(1.5px 1.5px at 27% 30%, rgba(255,255,255,0.85), transparent 100%), radial-gradient(2px 2px at 34% 24%, rgba(255,255,255,0.95), transparent 100%), radial-gradient(1.5px 1.5px at 41% 31%, rgba(196,181,253,0.85), transparent 100%), radial-gradient(2px 2px at 64% 40%, rgba(255,255,255,0.95), transparent 100%), radial-gradient(1.5px 1.5px at 72% 33%, rgba(255,255,255,0.75), transparent 100%), radial-gradient(2px 2px at 82% 50%, rgba(103,232,249,0.9), transparent 100%), radial-gradient(1.2px 1.2px at 52% 58%, rgba(255,255,255,0.65), transparent 100%), linear-gradient(24deg, transparent 20%, rgba(255,255,255,0.16) 20.9%, transparent 21.6%), linear-gradient(156deg, transparent 31%, rgba(255,255,255,0.13) 31.9%, transparent 32.8%), linear-gradient(-8deg, transparent 45%, rgba(103,232,249,0.2) 45.9%, transparent 46.7%), linear-gradient(100deg, transparent 62%, rgba(196,181,253,0.15) 62.8%, transparent 63.6%), radial-gradient(ellipse 70% 46% at 20% 12%, rgba(139,92,246,0.24), transparent 62%), radial-gradient(ellipse 70% 52% at 82% 88%, rgba(34,211,238,0.12), transparent 60%), #03040b'
+  },
+  {
+    id: 'nebula',
+    name: 'Atmospheric Nebula',
+    preview: 'radial-gradient(1.2px 1.2px at 12% 18%, rgba(255,255,255,0.7), transparent 100%), radial-gradient(1.5px 1.5px at 88% 64%, rgba(255,255,255,0.6), transparent 100%), radial-gradient(1.2px 1.2px at 46% 12%, rgba(255,255,255,0.55), transparent 100%), radial-gradient(56% 46% at 24% 26%, rgba(139,92,246,0.52), transparent 62%), radial-gradient(46% 40% at 70% 16%, rgba(34,211,238,0.34), transparent 62%), radial-gradient(52% 48% at 76% 74%, rgba(236,72,153,0.3), transparent 64%), radial-gradient(44% 38% at 22% 78%, rgba(168,85,247,0.28), transparent 66%), radial-gradient(38% 30% at 50% 50%, rgba(125,58,237,0.2), transparent 70%), radial-gradient(100% 66% at 50% 6%, rgba(59,130,246,0.16), transparent 70%), radial-gradient(ellipse 130% 80% at 50% 122%, rgba(9,8,22,0.68), transparent 70%), #05060d'
+  },
+  {
+    id: 'scifi',
+    name: 'High-Tech Sci-Fi',
+    preview: 'linear-gradient(rgba(139,92,246,0.16) 1px, transparent 1px) 0 0 / 20px 20px, linear-gradient(90deg, rgba(34,211,238,0.13) 1px, transparent 1px) 0 0 / 20px 20px, repeating-linear-gradient(0deg, rgba(255,255,255,0.035) 0 1px, transparent 1px 3px), radial-gradient(ellipse 90% 58% at 50% 106%, rgba(34,211,238,0.42), transparent 68%), radial-gradient(ellipse 120% 60% at 50% -18%, rgba(139,92,246,0.3), transparent 60%), radial-gradient(44% 38% at 14% 42%, rgba(236,72,153,0.16), transparent 60%), radial-gradient(ellipse 100% 52% at 50% 2%, rgba(59,130,246,0.22), transparent 56%), #04050c'
+  },
+  {
+    id: 'myth',
+    name: 'Cosmic Myth',
+    preview: 'radial-gradient(1.5px 1.5px at 24% 30%, rgba(253,230,138,0.9), transparent 100%), radial-gradient(1.2px 1.2px at 70% 26%, rgba(255,255,255,0.7), transparent 100%), radial-gradient(1.5px 1.5px at 62% 74%, rgba(253,230,138,0.7), transparent 100%), radial-gradient(1.2px 1.2px at 36% 66%, rgba(255,255,255,0.6), transparent 100%), radial-gradient(1.2px 1.2px at 78% 48%, rgba(251,191,36,0.7), transparent 100%), radial-gradient(46% 36% at 30% 26%, rgba(251,191,36,0.42), transparent 62%), radial-gradient(48% 40% at 72% 70%, rgba(217,70,239,0.32), transparent 64%), radial-gradient(58% 44% at 50% 50%, rgba(168,85,247,0.28), transparent 64%), radial-gradient(32% 26% at 58% 44%, rgba(59,130,246,0.22), transparent 60%), radial-gradient(ellipse 120% 84% at 50% 120%, rgba(24,10,6,0.6), transparent 70%), #05050c'
+  }
 ]
 
 export function SettingsPage(): JSX.Element {
@@ -645,7 +665,7 @@ const ThemeGrid = memo(({ theme, onSelect }: { theme: string; onSelect: (id: str
       <button
         key={item.id}
         className={`space-theme-card ${theme === item.id ? 'active' : ''}`}
-        style={{ background: item.preview, backgroundSize: item.id === 'scifi' ? '24px 24px, 24px 24px, 100% 100%, 100% 100%' : undefined }}
+        style={{ background: item.preview }}
         onClick={() => onSelect(item.id)}
         aria-pressed={theme === item.id}
       >
