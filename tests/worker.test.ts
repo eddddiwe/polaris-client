@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 // @ts-ignore The Worker is a plain ESM module, intentionally outside the app tsconfig.
 import worker from '../website/api/worker.js'
 
@@ -39,25 +39,43 @@ class FakeKV {
 }
 
 const kv = new FakeKV()
-const env = { FRIENDS: kv, CURRENT_VERSION: '0.4.2', MIN_VERSION: '0.4.2' }
+const env = {
+  FRIENDS: kv,
+  CURRENT_VERSION: '0.4.2',
+  MIN_VERSION: '0.4.2',
+  TURNSTILE_SECRET: 'test-turnstile-secret'
+}
 let ipCounter = 0
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 async function call(
   path: string,
-  options: { method?: string; code?: string; secret?: string; body?: unknown } = {}
+  options: {
+    method?: string
+    code?: string
+    secret?: string
+    body?: unknown
+    origin?: string
+    ip?: string
+    env?: Record<string, unknown>
+  } = {}
 ): Promise<Response> {
   const headers: Record<string, string> = {
-    'CF-Connecting-IP': `203.0.113.${++ipCounter % 250}`
+    'CF-Connecting-IP': options.ip ?? `203.0.113.${++ipCounter % 250}`
   }
   if (options.code) headers['X-Polaris-Code'] = options.code
   if (options.secret) headers['X-Polaris-Secret'] = options.secret
+  if (options.origin) headers.Origin = options.origin
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
   const request = new Request(`https://polaris.test${path}`, {
     method: options.method ?? 'GET',
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body)
   })
-  return await (worker as any).fetch(request, env)
+  return await (worker as any).fetch(request, { ...env, ...options.env })
 }
 
 const ALICE = 'POLARIS-AAAA-AAAA'
@@ -278,5 +296,273 @@ describe('Polaris Worker auth', () => {
     expect(post.status).toBe(401)
     const read = await call('/v1/presence?server=play.example.org')
     expect(read.status).toBe(401)
+  })
+})
+
+describe('feedback endpoint', () => {
+  it('rejects when Turnstile is not configured', async () => {
+    const response = await call('/v1/feedback', {
+      method: 'POST',
+      body: { token: 'turnstile-token', message: 'A valid bug report message.' },
+      env: { TURNSTILE_SECRET: '' }
+    })
+    expect(response.status).toBe(503)
+    expect((await response.json()).ok).toBe(false)
+  })
+
+  it('returns a prefilled GitHub issue URL for a verified report', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          success: true,
+          action: 'bug-report',
+          hostname: 'polaris-client.pages.dev'
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await call('/v1/feedback', {
+      method: 'POST',
+      origin: 'https://polaris-client.pages.dev',
+      body: {
+        token: 'turnstile-token',
+        message: 'The launcher crashes when I open the mods tab.'
+      }
+    })
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe(
+      'https://polaris-client.pages.dev'
+    )
+    const payload = await response.json()
+    expect(payload.ok).toBe(true)
+    expect(payload.url).toContain('https://github.com/eddddiwe/polaris-client/issues/new?')
+    expect(payload.url).toContain('The%20launcher%20crashes')
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://challenges.cloudflare.com/turnstile/v0/siteverify')
+    const form = new URLSearchParams(String(init.body))
+    expect(form.get('secret')).toBe('test-turnstile-secret')
+    expect(form.get('response')).toBe('turnstile-token')
+    expect(form.get('message')).toBeNull()
+  })
+
+  it('rejects a token with the wrong action', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            success: true,
+            action: 'other',
+            hostname: 'polaris-client.pages.dev'
+          }),
+          { status: 200 }
+        )
+      )
+    )
+    const response = await call('/v1/feedback', {
+      method: 'POST',
+      body: { token: 'turnstile-token', message: 'A valid bug report message.' }
+    })
+    expect(response.status).toBe(403)
+  })
+
+  it('rejects a token from the wrong hostname', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            success: true,
+            action: 'bug-report',
+            hostname: 'evil.example'
+          }),
+          { status: 200 }
+        )
+      )
+    )
+    const response = await call('/v1/feedback', {
+      method: 'POST',
+      body: { token: 'turnstile-token', message: 'A valid bug report message.' }
+    })
+    expect(response.status).toBe(403)
+  })
+
+  it('rejects a too-short report', async () => {
+    const response = await call('/v1/feedback', {
+      method: 'POST',
+      body: { token: 'turnstile-token', message: 'short' }
+    })
+    expect(response.status).toBe(400)
+  })
+
+  it('rejects missing and oversized tokens', async () => {
+    const missing = await call('/v1/feedback', {
+      method: 'POST',
+      body: { message: 'A valid bug report message.' }
+    })
+    expect(missing.status).toBe(400)
+
+    const oversized = await call('/v1/feedback', {
+      method: 'POST',
+      body: { token: 'x'.repeat(2049), message: 'A valid bug report message.' }
+    })
+    expect(oversized.status).toBe(400)
+  })
+
+  it('returns 405 with an Allow header for non-POST requests', async () => {
+    const response = await call('/v1/feedback')
+    expect(response.status).toBe(405)
+    expect(response.headers.get('Allow')).toContain('POST')
+  })
+
+  it('does not crash on an unpaired surrogate or oversized body', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          success: true,
+          action: 'bug-report',
+          hostname: 'polaris-client.pages.dev'
+        }),
+        { status: 200 }
+      )
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const surrogate = await call('/v1/feedback', {
+      method: 'POST',
+      body: {
+        token: 'turnstile-token',
+        message: `${'a'.repeat(1999)}\uD83D${'b'}`
+      }
+    })
+    expect(surrogate.status).toBe(200)
+    const payload = await surrogate.json()
+    expect(() => new URL(payload.url)).not.toThrow()
+
+    const oversized = await call('/v1/feedback', {
+      method: 'POST',
+      body: { token: 'turnstile-token', message: 'a'.repeat(13000) }
+    })
+    expect(oversized.status).toBe(413)
+  })
+
+  it('keeps CORS headers on verification failures', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ success: false }), { status: 200 })
+      )
+    )
+    const response = await call('/v1/feedback', {
+      method: 'POST',
+      origin: 'https://polaris-client.pages.dev',
+      body: { token: 'turnstile-token', message: 'A valid bug report message.' }
+    })
+    expect(response.status).toBe(403)
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe(
+      'https://polaris-client.pages.dev'
+    )
+  })
+
+  it('keeps the GitHub URL under the safe length boundary', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              action: 'bug-report',
+              hostname: 'polaris-client.pages.dev'
+            }),
+            { status: 200 }
+          )
+        )
+      )
+    )
+    const accepted = await call('/v1/feedback', {
+      method: 'POST',
+      body: { token: 'turnstile-token', message: '😀'.repeat(520) }
+    })
+    expect(accepted.status).toBe(200)
+
+    const rejected = await call('/v1/feedback', {
+      method: 'POST',
+      body: { token: 'turnstile-token', message: '😀'.repeat(550) }
+    })
+    expect(rejected.status).toBe(400)
+    expect((await rejected.json()).error).toMatch(/too long/i)
+  })
+
+  it('counts the minimum message length in characters, not UTF-16 units', async () => {
+    const response = await call('/v1/feedback', {
+      method: 'POST',
+      body: { token: 'turnstile-token', message: '😀😀😀😀😀' }
+    })
+    expect(response.status).toBe(400)
+  })
+
+  it('rate-limits repeated feedback attempts from one IP', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              action: 'bug-report',
+              hostname: 'polaris-client.pages.dev'
+            }),
+            { status: 200 }
+          )
+        )
+      )
+    )
+    const ip = '198.51.100.42'
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await call('/v1/feedback', {
+        method: 'POST',
+        ip,
+        body: { token: 'turnstile-token', message: 'A valid bug report message.' }
+      })
+      expect(response.status).toBe(200)
+    }
+    const limited = await call('/v1/feedback', {
+      method: 'POST',
+      ip,
+      body: { token: 'turnstile-token', message: 'A valid bug report message.' }
+    })
+    expect(limited.status).toBe(429)
+  })
+
+  it('handles CORS preflight only for the site origin', async () => {
+    const allowed = await call('/v1/feedback', {
+      method: 'OPTIONS',
+      origin: 'https://polaris-client.pages.dev'
+    })
+    expect(allowed.status).toBe(204)
+    expect(allowed.headers.get('Access-Control-Allow-Origin')).toBe(
+      'https://polaris-client.pages.dev'
+    )
+
+    const denied = await call('/v1/feedback', {
+      method: 'OPTIONS',
+      origin: 'https://evil.example'
+    })
+    expect(denied.status).toBe(204)
+    expect(denied.headers.get('Access-Control-Allow-Origin')).toBeNull()
+  })
+
+  it('fails closed when siteverify is unavailable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 503 })))
+    const response = await call('/v1/feedback', {
+      method: 'POST',
+      body: { token: 'turnstile-token', message: 'A valid bug report message.' }
+    })
+    expect(response.status).toBe(503)
   })
 })

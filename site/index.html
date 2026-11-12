@@ -110,6 +110,7 @@
           <a href="#features">Features</a>
           <a href="#screenshots">Screenshots</a>
           <a href="#faq">FAQ</a>
+          <a href="#feedback">Feedback</a>
           <a class="nav-source" href="#download">Build</a>
         </nav>
         <div class="header-actions">
@@ -1005,6 +1006,95 @@
           </div>
         </div>
       </section>
+
+      <section class="section feedback-section" id="feedback" aria-labelledby="feedback-title">
+        <div class="wrap feedback-grid">
+          <div class="feedback-copy" data-reveal>
+            <span class="eyebrow">08 · Feedback</span>
+            <h2 id="feedback-title">Found something broken?</h2>
+            <p>
+              Send a short report. Cloudflare Turnstile verifies you are human, then Polaris opens a
+              prefilled GitHub issue. The message is not stored on our server.
+            </p>
+            <ul class="check-list">
+              <li>
+                <svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>
+                Describe what you did, what you expected, and what happened.
+              </li>
+              <li>
+                <svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>
+                No account data or logs are attached automatically.
+              </li>
+              <li>
+                <svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>
+                You review the issue on GitHub before submitting it.
+              </li>
+            </ul>
+          </div>
+          <form
+            class="feedback-form"
+            id="bug-report-form"
+            data-feedback-form
+            aria-labelledby="feedback-title"
+            action="https://github.com/eddddiwe/polaris-client/issues/new"
+            method="get"
+            data-reveal
+          >
+            <input type="hidden" name="title" value="Bug report from the Polaris website" />
+            <label for="bug-report-message">What happened?</label>
+            <textarea
+              id="bug-report-message"
+              name="body"
+              minlength="10"
+              maxlength="2000"
+              required
+              aria-describedby="bug-report-status"
+              placeholder="What did you do, what did you expect, and what happened?"
+            ></textarea>
+            <div
+              class="feedback-turnstile"
+              data-turnstile-sitekey="0x4AAAAAAF-nxG6KvLyG_ndM"
+              data-turnstile-action="bug-report"
+            ></div>
+            <div class="feedback-actions">
+              <button class="btn btn-primary" type="submit" data-feedback-submit>
+                Open GitHub issue
+                <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
+              </button>
+              <a
+                class="text-link feedback-fallback"
+                data-feedback-fallback
+                href="https://github.com/eddddiwe/polaris-client/issues/new"
+                target="_blank"
+                rel="noopener"
+              >
+                Open without verification
+              </a>
+            </div>
+            <p
+              class="feedback-status"
+              id="bug-report-status"
+              data-feedback-status
+              role="status"
+              aria-live="polite"
+            ></p>
+            <p class="feedback-note">
+              With JavaScript enabled, Turnstile loads only when you use this form. Polaris sends the
+              text to its Worker to build the link and does not store it. GitHub receives the prefilled
+              text when the issue page opens; the issue exists only after you submit it there. The
+              “Open without verification” link sends the text directly to GitHub without the Worker.
+              See the <a href="privacy.html">privacy policy</a>.
+            </p>
+            <noscript>
+              <p class="feedback-note">
+                JavaScript is off. Submitting opens GitHub directly; Turnstile and the Polaris Worker
+                are not used. Very long non-Latin reports may exceed GitHub's URL limit; use the blank
+                issue link if the prefilled page fails.
+              </p>
+            </noscript>
+          </form>
+        </div>
+      </section>
     </main>
 
     <footer class="site-footer">
@@ -1027,6 +1117,7 @@
             <a href="#performance">Performance</a>
             <a href="#features">Features</a>
             <a href="#screenshots">Screenshots</a>
+            <a href="#feedback">Feedback</a>
           </div>
           <div class="footer-col">
             <h3>Project</h3>

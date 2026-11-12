@@ -6,7 +6,7 @@
     <title>Cookie Policy — Polaris Client</title>
     <meta
       name="description"
-      content="Polaris does not set cookies or use analytics. Here is what that means for the site and the launcher."
+      content="Polaris uses no analytics or advertising cookies. The optional bug-report form loads Cloudflare Turnstile."
     />
     <link rel="icon" href="assets/polaris.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
@@ -35,11 +35,12 @@
       <div class="legal-wrap">
         <span class="legal-kicker">Legal</span>
         <h1>Cookie Policy</h1>
-        <p class="legal-meta">Effective 1 November 2026 · Covers this website and the Polaris launcher.</p>
+        <p class="legal-meta">Effective 12 November 2026 · Covers this website and the Polaris launcher.</p>
 
         <p class="legal-lede">
-          The short version: this website does not set cookies, does not use analytics, and does not load
-          advertising or tracking scripts. That is why you do not see a cookie banner here.
+          The short version: this website does not use analytics or advertising scripts. The optional
+          bug-report form loads Cloudflare Turnstile to distinguish humans from bots. That is why you do
+          not see a cookie banner here.
         </p>
 
         <h2>1. What cookies are</h2>
@@ -51,9 +52,12 @@
 
         <h2>2. Cookies on this website</h2>
         <p>
-          We set <strong>no cookies</strong> and use <strong>no local storage, session storage, tracking
-          pixels, or analytics SDKs</strong> on this site. All fonts, images and scripts are served from this
-          site; there are no embedded third-party widgets.
+          We set <strong>no advertising or analytics cookies</strong> and use <strong>no tracking pixels or
+          analytics SDKs</strong> on this site. The optional bug-report form loads Cloudflare Turnstile from
+          <code>challenges.cloudflare.com</code> only after you interact with it. Turnstile is a bot
+          challenge, not an advertising or analytics widget. It may process your IP address and browser
+          signals and may keep a short-lived challenge state; Cloudflare's privacy policy applies. The rest
+          of the site does not load third-party widgets.
         </p>
         <p>
           Our hosting provider may process standard server logs (IP address, user agent, requested URL and
@@ -69,19 +73,25 @@
           local storage. These are local files, not cookies, and they are not sent to advertisers.
         </p>
 
-        <h2>4. Third-party links and downloads</h2>
+        <h2>4. Third-party services, links and downloads</h2>
         <p>
-          Links to GitHub, Modrinth, Microsoft, Mojang or other sites are governed by those sites' cookie
-          policies once you open them. If you download an installer from GitHub, GitHub may set its own
-          cookies on its domain. We do not control those cookies.
+          The optional bug-report form uses Cloudflare Turnstile and then opens GitHub with a prefilled
+          issue. Cloudflare and GitHub may set their own cookies or process request metadata on their
+          domains; those services' policies apply. Links to GitHub, Modrinth, Microsoft, Mojang or other
+          sites are governed by those sites' cookie policies once you open them. If you download an
+          installer from GitHub, GitHub may set its own cookies on its domain. We do not control those
+          cookies.
         </p>
 
         <h2>5. Managing cookies</h2>
         <p>
-          Because this site sets no cookies, there is nothing to opt out of here. You can still block or
-          delete cookies for all sites in your browser settings. Blocking cookies will not break this site.
-          We do not track you across sites, so Do Not Track and Global Privacy Control require no special
-          handling.
+          Because this site sets no advertising or analytics cookies, there is nothing to opt out of here.
+          You can still block or delete cookies and third-party scripts in your browser settings. Blocking
+          Cloudflare Turnstile will disable the Worker-verified challenge. The “Open without
+          verification” link still opens GitHub with the text prefilled, without contacting the Worker
+          or Turnstile; very long non-Latin reports open as a blank issue instead. The rest of the site
+          and the download links still work. We do not track you across sites, so Do Not Track and Global Privacy Control
+          require no special handling.
         </p>
 
         <h2>6. Changes</h2>

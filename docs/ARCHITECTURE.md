@@ -224,14 +224,30 @@ the app.
 
 ## Showcase site
 
-`site/` is a standalone static HTML/CSS/JavaScript site with no external fonts or libraries and no
-imports from the renderer. Vite serves it on port 4180 for local review (`npm run site`) and writes
+`site/` is a standalone static HTML/CSS/JavaScript site with no external fonts or libraries by
+default, no imports from the renderer, and no third-party scripts until the optional feedback form
+loads Turnstile. Vite serves it on port 4180 for local review (`npm run site`) and writes
 the production copy to `out/site` (`npm run build:site`). The gallery is captured from the
 renderer mock, so it contains no real account or token data. Release copy and performance numbers
 are kept honest: the site explains the performance lab from the actual plan logic and labels
 in-game animated wallpapers as roadmap. The download section
 serves the real Windows installer and its SHA-256; Linux is presented as an experimental source
 build rather than a hosted binary.
+
+The optional bug-report form lazy-loads Cloudflare Turnstile only after the visitor interacts with
+it. It posts the Turnstile token and report text to the Worker's `POST /v1/feedback` endpoint. The
+Worker verifies the token server-side, checks the `bug-report` action and the
+`polaris-client.pages.dev` hostname, rate-limits the caller, and returns a prefilled GitHub issue
+URL. The message is processed transiently; it is not stored or logged. CORS is granted only to the
+showcase origin for this one endpoint. The Turnstile widget must allow
+`polaris-client.pages.dev` and use the `bug-report` action. Production CORS and hostname checks
+allow only that origin, so `npm run site` previews cannot submit the form; use a separate
+development Worker or add the preview hostname to both allowlists temporarily. The Worker needs `TURNSTILE_SECRET`; if it is missing or verification
+is unavailable, the endpoint fails closed. Set the secret before deploying:
+
+```sh
+npx wrangler secret put TURNSTILE_SECRET --name polaris-api
+```
 
 `build/icon.svg` is the source for the original Polaris mark. `scripts/render-icons.cjs`
 (`npm run icons`) generates the 1024px PNG and multi-size ICO; the renderer uses

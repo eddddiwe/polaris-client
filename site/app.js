@@ -427,6 +427,218 @@
       .catch(fallbackToBuild)
   }
 
+  /* Bug report -------------------------------------------------------------- */
+
+  const feedbackForm = $('[data-feedback-form]')
+
+  if (feedbackForm) {
+    const message = $('#bug-report-message', feedbackForm)
+    const status = $('[data-feedback-status]', feedbackForm)
+    const submit = $('[data-feedback-submit]', feedbackForm)
+    const turnstileTarget = $('[data-turnstile-sitekey]', feedbackForm)
+    const sitekey = turnstileTarget?.dataset.turnstileSitekey || ''
+    const action = turnstileTarget?.dataset.turnstileAction || 'bug-report'
+    const endpoint = 'https://polaris-api.joykelows17.workers.dev/v1/feedback'
+    const fallback = $('[data-feedback-fallback]', feedbackForm)
+    const fallbackBase = feedbackForm.action
+    const fallbackTitle = 'Bug report from the Polaris website'
+    const maxFallbackUrl = 6500
+    let widgetId = null
+    let loader = null
+    let requested = false
+    let completed = false
+
+    const setStatus = (text, state = '') => {
+      if (!status) return
+      status.textContent = text
+      if (state) status.dataset.state = state
+      else delete status.dataset.state
+    }
+
+    const updateFallback = () => {
+      if (!fallback) return
+      const url = new URL(fallbackBase)
+      const text = message ? message.value.trim() : ''
+      if (text) {
+        url.searchParams.set('title', fallbackTitle)
+        url.searchParams.set('body', text)
+      }
+      const tooLong = url.href.length > maxFallbackUrl
+      fallback.href = tooLong ? fallbackBase : url.href
+      fallback.textContent = tooLong ? 'Open a blank issue' : 'Open without verification'
+      fallback.title = tooLong
+        ? 'Report is too long to prefill; this opens a blank issue instead.'
+        : ''
+    }
+
+    const verificationStatus = (text, state = '') => {
+      if (!completed) setStatus(text, state)
+    }
+
+    const renderWidget = () => {
+      if (widgetId !== null || !window.turnstile || !turnstileTarget || !sitekey) return
+      widgetId = window.turnstile.render(turnstileTarget, {
+        sitekey,
+        action,
+        theme: 'dark',
+        size: window.matchMedia('(max-width: 400px)').matches ? 'compact' : 'flexible',
+        callback: () => verificationStatus(''),
+        'expired-callback': () =>
+          verificationStatus('Verification expired. Complete it again.', 'error'),
+        'error-callback': () => verificationStatus('Verification failed. Try again.', 'error')
+      })
+    }
+
+    const loadTurnstile = () => {
+      if (window.turnstile) {
+        try {
+          renderWidget()
+          if (widgetId === null) throw new Error('Turnstile could not render')
+          return Promise.resolve()
+        } catch (error) {
+          return Promise.reject(error)
+        }
+      }
+      if (loader) return loader
+      loader = new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+        script.async = true
+        script.defer = true
+        script.onload = () => {
+          try {
+            renderWidget()
+            if (widgetId === null) throw new Error('Turnstile could not render')
+            resolve()
+          } catch (error) {
+            loader = null
+            reject(error)
+          }
+        }
+        script.onerror = () => {
+          loader = null
+          reject(new Error('Turnstile failed to load'))
+        }
+        document.head.appendChild(script)
+      })
+      return loader
+    }
+
+    message?.addEventListener('input', () => {
+      message.removeAttribute('aria-invalid')
+      completed = false
+      setStatus('')
+      updateFallback()
+    })
+    updateFallback()
+
+    feedbackForm.addEventListener('focusin', (event) => {
+      if (requested) return
+      if (event.target instanceof Element && event.target.closest('a')) return
+      requested = true
+      void loadTurnstile().catch(() => {
+        setStatus('Verification could not load. Use “Open without verification” below.', 'error')
+      })
+    })
+
+    feedbackForm.addEventListener('submit', async (event) => {
+      event.preventDefault()
+      const text = message ? message.value.trim() : ''
+      if (Array.from(text).length < 10) {
+        setStatus('Write at least 10 characters.', 'error')
+        message?.setAttribute('aria-invalid', 'true')
+        message?.focus()
+        return
+      }
+      if (!window.turnstile || widgetId === null) {
+        setStatus('Complete the verification first.', 'error')
+        try {
+          await loadTurnstile()
+        } catch {
+          setStatus('Verification could not load. Use “Open without verification” below.', 'error')
+        }
+        return
+      }
+      completed = false
+      if (submit) submit.disabled = true
+      setStatus('Verifying…')
+      let statusCode = 0
+      try {
+        const token = window.turnstile.getResponse(widgetId)
+        if (!token) {
+          const error = new Error('Complete the verification first.')
+          error.name = 'VerificationRequired'
+          throw error
+        }
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(10000),
+          body: JSON.stringify({ token, message: text })
+        })
+        statusCode = response.status
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok || !result.ok || typeof result.url !== 'string') {
+          throw new Error(
+            typeof result.error === 'string' ? result.error : 'Could not create the report link'
+          )
+        }
+        let target
+        try {
+          target = new URL(result.url)
+        } catch {
+          throw new Error('Unexpected report link')
+        }
+        if (
+          target.protocol !== 'https:' ||
+          target.hostname !== 'github.com' ||
+          target.port !== '' ||
+          target.username !== '' ||
+          target.password !== '' ||
+          target.pathname !== '/eddddiwe/polaris-client/issues/new'
+        ) {
+          throw new Error('Unexpected report link')
+        }
+        completed = true
+        const link = document.createElement('a')
+        link.href = target.href
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        link.textContent = 'Open the prefilled issue'
+        if (status) {
+          status.replaceChildren(document.createTextNode('Ready. '), link)
+          status.dataset.state = 'success'
+        } else {
+          document.body.append(link)
+        }
+        link.click()
+        if (!status) link.remove()
+        if (window.turnstile && widgetId !== null) window.turnstile.reset(widgetId)
+      } catch (error) {
+        let copy = 'Could not create the report link'
+        if (error?.name === 'VerificationRequired') {
+          copy = 'Complete the verification first.'
+        } else if (statusCode === 429) {
+          copy = 'Too many attempts. Try again in a minute.'
+        } else if (statusCode === 503) {
+          copy = `Report service is unavailable. Use “${fallback?.textContent?.trim() || 'Open without verification'}” below.`
+        } else if (statusCode === 403) {
+          copy = 'Verification failed. Complete it again or open without verification.'
+        } else if (statusCode === 400) {
+          copy = error instanceof Error ? error.message : 'Check the report and try again.'
+        } else if (error instanceof TypeError || error?.name === 'TimeoutError') {
+          copy = `Could not reach the report service. Use “${fallback?.textContent?.trim() || 'Open without verification'}” below.`
+        }
+        setStatus(copy, 'error')
+        if (statusCode === 0 || statusCode === 400 || statusCode === 403) {
+          if (window.turnstile && widgetId !== null) window.turnstile.reset(widgetId)
+        }
+      } finally {
+        if (submit) submit.disabled = false
+      }
+    })
+  }
+
   /* Gallery lightbox -------------------------------------------------------- */
 
   const shots = $$('.shot')

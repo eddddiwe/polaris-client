@@ -1,12 +1,15 @@
 // Cloudflare Worker for the Polaris launcher API.
 //
 // The launcher and the bundled presence mod are the only intended clients.
-// There is no browser CORS grant: friend mutations require a per-account
-// secret in X-Polaris-Secret plus the public code in X-Polaris-Code.
+// There is no general browser CORS grant: friend mutations require a
+// per-account secret in X-Polaris-Secret plus the public code in
+// X-Polaris-Code. The only browser endpoint is the Turnstile-verified
+// feedback form, which returns a GitHub issue link and stores nothing.
 //
 // Endpoints:
 //   GET  /v1/version
 //   GET  /v1/announcements
+//   POST /v1/feedback                 (public; Turnstile-verified GitHub issue link)
 //   POST /v1/presence                 (authenticated)
 //   GET  /v1/presence?server=         (authenticated)
 //   GET  /v1/presence/friends?uuids=  (authenticated, caller's friends only)
@@ -42,6 +45,17 @@ const MAX_SOCKETS_PER_INBOX = 8
 // auth + isFriend + list + one bulk read for the newest page.
 const MAX_HISTORY_MESSAGES = 40
 const MAX_BODY_BYTES = 4096
+const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
+const TURNSTILE_HOSTNAME = 'polaris-client.pages.dev'
+const FEEDBACK_ORIGINS = new Set(['https://polaris-client.pages.dev'])
+const MIN_FEEDBACK_CHARS = 10
+const MAX_FEEDBACK_CHARS = 2000
+// GitHub starts returning errors around 6,800 characters for this endpoint.
+// Keep a margin so a valid report fails with a clear message instead.
+const MAX_FEEDBACK_URL_CHARS = 6500
+// A 2,000-character Unicode message plus the Turnstile token can exceed the
+// normal 4 KiB JSON cap, so the feedback endpoint gets a larger bounded read.
+const MAX_FEEDBACK_BODY_BYTES = 12 * 1024
 
 /** Per-isolate fixed-window limiter. Cloudflare's edge also rate-limits abuse. */
 const buckets = new Map()
@@ -53,20 +67,33 @@ class ApiError extends Error {
   }
 }
 
-function json(body, status = 200) {
+function json(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'no-referrer'
+      'Referrer-Policy': 'no-referrer',
+      ...extraHeaders
     }
   })
 }
 
 function fail(status, message) {
   return json({ ok: false, error: message }, status)
+}
+
+/** Only the public site is allowed to call the feedback endpoint. */
+function corsHeaders(origin) {
+  if (!origin || !FEEDBACK_ORIGINS.has(origin)) return { Vary: 'Origin' }
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin'
+  }
 }
 
 function normalizeUuid(value) {
@@ -105,15 +132,25 @@ function cleanText(value, maxLength) {
     .slice(0, maxLength)
 }
 
+function wellFormed(value) {
+  if (typeof value.toWellFormed === 'function') return value.toWellFormed()
+  return value.replace(
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+    ''
+  )
+}
+
 function cleanMessage(value, maxLength) {
   if (typeof value !== 'string') return ''
-  return value
+  const text = wellFormed(value)
     .replace(/\r\n?/g, '\n')
     // Keep tab and newline; strip other C0/C1 controls.
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '')
     .replace(BIDI_CONTROLS, '')
     .trim()
-    .slice(0, maxLength)
+  // Count code points, not UTF-16 units, so a surrogate pair is never split.
+  const chars = Array.from(text)
+  return chars.length > maxLength ? chars.slice(0, maxLength).join('') : text
 }
 
 function rateLimit(request, name, limit, windowMs) {
@@ -140,11 +177,11 @@ function limitOrThrow(request, name, limit, windowMs) {
   }
 }
 
-async function readJson(request) {
+async function readJson(request, maxBytes = MAX_BODY_BYTES) {
   const declared = Number(request.headers.get('Content-Length') || 0)
-  if (declared > MAX_BODY_BYTES) throw new ApiError(413, 'Request body is too large')
+  if (declared > maxBytes) throw new ApiError(413, 'Request body is too large')
   const text = await request.text()
-  if (text.length > MAX_BODY_BYTES) throw new ApiError(413, 'Request body is too large')
+  if (text.length > maxBytes) throw new ApiError(413, 'Request body is too large')
   let body
   try {
     body = JSON.parse(text)
@@ -438,9 +475,16 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url)
     const path = url.pathname
+    const origin = request.headers.get('Origin') || ''
     const minVersion = env.MIN_VERSION || env.CURRENT_VERSION || '0.4.2'
 
     if (request.method === 'OPTIONS') {
+      if (path === '/v1/feedback') {
+        return new Response(null, {
+          status: 204,
+          headers: { ...corsHeaders(origin), Allow: 'POST, OPTIONS' }
+        })
+      }
       // No Access-Control-Allow-Origin: the API is not a browser endpoint.
       return new Response(null, { status: 204, headers: { Allow: 'GET, POST, OPTIONS' } })
     }
@@ -487,6 +531,86 @@ export default {
 
       if (path === '/v1/announcements' || path === '/announcements') {
         return json({ announcements: [], minVersion, killSwitch: false })
+      }
+
+      // Public bug-report gate. The message is processed transiently to build
+      // a prefilled GitHub issue link; it is never stored or logged. Turnstile
+      // fails closed if the secret is missing or verification is unavailable.
+      if (path === '/v1/feedback') {
+        if (request.method !== 'POST') {
+          return json(
+            { ok: false, error: 'Method not allowed' },
+            405,
+            { ...corsHeaders(origin), Allow: 'POST, OPTIONS' }
+          )
+        }
+        limitOrThrow(request, 'feedback', 5, 60_000)
+        const secret = String(env.TURNSTILE_SECRET || '').trim()
+        if (!secret) {
+          return json({ ok: false, error: 'Feedback is not configured' }, 503, corsHeaders(origin))
+        }
+        const body = await readJson(request, MAX_FEEDBACK_BODY_BYTES)
+        const token = typeof body.token === 'string' ? body.token.trim() : ''
+        const message = cleanMessage(body.message, MAX_FEEDBACK_CHARS)
+        if (token.length < 1 || token.length > 2048) {
+          return json({ ok: false, error: 'Invalid verification token' }, 400, corsHeaders(origin))
+        }
+        if (Array.from(message).length < MIN_FEEDBACK_CHARS) {
+          return json(
+            { ok: false, error: `Write at least ${MIN_FEEDBACK_CHARS} characters` },
+            400,
+            corsHeaders(origin)
+          )
+        }
+
+        const form = new URLSearchParams({ secret, response: token })
+        const ip = clientIp(request)
+        if (ip) form.set('remoteip', ip)
+
+        let verdict
+        try {
+          const verification = await fetch(TURNSTILE_VERIFY_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: form,
+            signal: AbortSignal.timeout(8000)
+          })
+          if (!verification.ok) throw new Error('siteverify unavailable')
+          verdict = await verification.json()
+        } catch {
+          return json(
+            { ok: false, error: 'Verification is unavailable. Try again.' },
+            503,
+            corsHeaders(origin)
+          )
+        }
+
+        if (
+          !verdict ||
+          verdict.success !== true ||
+          verdict.action !== 'bug-report' ||
+          verdict.hostname !== TURNSTILE_HOSTNAME
+        ) {
+          return json({ ok: false, error: 'Verification failed. Try again.' }, 403, corsHeaders(origin))
+        }
+
+        const issueBody = `${message}\n\n---\nSubmitted from https://${TURNSTILE_HOSTNAME}/#feedback`
+        const issueUrl =
+          `https://github.com/${REPO}/issues/new?title=` +
+          encodeURIComponent('Bug report from the Polaris website') +
+          '&body=' +
+          encodeURIComponent(issueBody)
+        if (issueUrl.length > MAX_FEEDBACK_URL_CHARS) {
+          return json(
+            {
+              ok: false,
+              error: 'Report is too long to prefill. Shorten it or open a blank issue.'
+            },
+            400,
+            corsHeaders(origin)
+          )
+        }
+        return json({ ok: true, url: issueUrl }, 200, corsHeaders(origin))
       }
 
       const kv = env.FRIENDS
@@ -998,6 +1122,13 @@ export default {
 
       return fail(404, 'Not found')
     } catch (error) {
+      if (path === '/v1/feedback') {
+        if (error instanceof ApiError) {
+          return json({ ok: false, error: error.message }, error.status, corsHeaders(origin))
+        }
+        console.error('Polaris feedback error')
+        return json({ ok: false, error: 'Internal server error' }, 500, corsHeaders(origin))
+      }
       if (error instanceof ApiError) return fail(error.status, error.message)
       console.error('Polaris API error', error)
       return fail(500, 'Internal server error')

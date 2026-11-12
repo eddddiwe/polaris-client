@@ -147,7 +147,7 @@ Polaris is not affiliated with Mojang Studios, Microsoft, Polyfrost, Prism Launc
 
 - [Privacy policy](site/privacy.html) — what is stored locally, what the Polaris API receives, and how to delete it.
 - [Terms of service](site/terms.html) — license, acceptable use, updates, no-warranty terms and editorial integrity.
-- [Cookie policy](site/cookies.html) — the site sets no cookies and uses no analytics.
+- [Cookie policy](site/cookies.html) — the site uses no analytics or advertising cookies; the optional bug-report form loads Cloudflare Turnstile.
 - [License page](site/license.html) — GPL-3.0-only summary, source and third-party notices.
 
 Polaris has no analytics or ad tracking. Presence sharing (the `[P]` badge) is off by default. The small Cloudflare API handles update metadata, friend codes and optional presence; the launcher sends no crash reports or telemetry.
