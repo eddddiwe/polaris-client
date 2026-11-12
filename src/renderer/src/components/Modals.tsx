@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import type { DeviceCodeInfo, InstanceKind, LoaderType, PerfProfileId, VersionSummary } from '@shared/types'
 import { errorMessage, useApp, type ConfirmOptions } from '../context'
 import { Icon } from './Icons'
-import { CosmeticBadge } from './Cosmetics'
 import { SkinAvatar } from './SkinAvatar'
 import { Modal, Spinner } from './Feedback'
 
@@ -362,9 +361,8 @@ export function AccountModal({
                 </span>
               </span>
               <span className="account-row-copy">
-                <strong className="name-with-badge">
+                <strong>
                   {account.name}
-                  {account.active && <CosmeticBadge id={settings.equippedBadge} size={14} />}
                 </strong>
                 <small>{account.type === 'microsoft' ? 'Microsoft account' : 'Offline account'}</small>
                 {account.uuid && <span className="account-uuid">{account.uuid}</span>}

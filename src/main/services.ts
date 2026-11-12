@@ -8,7 +8,6 @@ import type {
   AccountSnapshot,
   Bootstrap,
   ChatMessage,
-  CosmeticSnapshot,
   CreateFromPackInput,
   CreateInstanceInput,
   GameUiApplyResult,
@@ -39,7 +38,6 @@ import type {
   PerfProfileId,
   PerfScanResult,
   Settings,
-  ShardClaimResult,
   UpdateInfo,
   VersionSummary
 } from '../shared/types'
@@ -72,10 +70,8 @@ import { ServerService } from '../core/server'
 import { LaunchService } from '../core/launch'
 import { PACKS, packById } from '../core/packs'
 import { detectHardware, warmHardwareProbe, makePlan, applyOptions, readGameUi, writeGameUi } from '../core/performance'
-import { CosmeticsService } from '../core/cosmetics'
 import { FriendStore } from '../core/friends'
 import { ChatService } from '../core/chat'
-import { ShardGrantService } from '../core/shards'
 import { scanJava, inspectJava, downloadJava } from '../core/java'
 
 export class AppServices extends EventEmitter {
@@ -83,10 +79,8 @@ export class AppServices extends EventEmitter {
   readonly logger = new Logger(join(this.paths.root, 'logs'))
   readonly progress = new ProgressHub()
   readonly settingsStore = new SettingsStore(this.paths.settings, this.paths.root)
-  readonly cosmetics = new CosmeticsService(this.settingsStore)
   readonly friends = new FriendStore(join(this.paths.root, 'friends.json'))
   readonly chat = new ChatService()
-  readonly shardGrants = new ShardGrantService()
   readonly accounts = new AccountStore(this.paths.accounts, new SafeStorageCipher())
   readonly instances: InstanceStore
   readonly downloader: Downloader
@@ -109,10 +103,6 @@ export class AppServices extends EventEmitter {
   private updateInFlight: Promise<InstallUpdateResult> | null = null
   /** Set once the helper has been launched; a second click must not reset it. */
   private updateHandoffVersion = ''
-  private shardSync: Promise<void> | null = null
-  private shardSyncAccount: string | null = null
-  private shardSyncAgain = false
-  private shardTimer?: NodeJS.Timeout
 
   constructor() {
     super()
@@ -202,8 +192,6 @@ export class AppServices extends EventEmitter {
       // Apply the persisted in-game chat choice before any instance sync.
       this.instances.setChatModEnabled(settings.inGameChat !== false)
       this.logger.info('Polaris starting', { version: app.getVersion(), dataDir: this.paths.root })
-      void this.syncShardGrants()
-      this.shardTimer = setInterval(() => void this.syncShardGrants(), 15_000)
     } catch (error) {
       this.logger.error('Initialization failed', String(error))
       throw error
@@ -232,59 +220,6 @@ export class AppServices extends EventEmitter {
     } catch (error) {
       this.logger.warn('Environment detection failed; using fallback hardware', String(error))
     }
-  }
-
-  /** Apply pending shard adjustments once, then acknowledge them. */
-  private syncShardGrants(): Promise<void> {
-    const account = this.accounts.activeStored()
-    if (!account?.friendCode || !account.friendSecret) return Promise.resolve()
-    if (this.shardSync) {
-      if (this.shardSyncAccount !== account.id) this.shardSyncAgain = true
-      return this.shardSync
-    }
-    const run = this.performShardSync()
-      .catch((error) => {
-        this.logger.warn('Could not apply queued shard adjustments', String(error))
-      })
-      .finally(() => {
-        this.shardSync = null
-        this.shardSyncAccount = null
-        if (this.shardSyncAgain) {
-          this.shardSyncAgain = false
-          void this.syncShardGrants()
-        }
-      })
-    this.shardSync = run
-    this.shardSyncAccount = account.id
-    return run
-  }
-
-  private async performShardSync(): Promise<void> {
-    const account = this.accounts.activeStored()
-    if (!account?.friendCode || !account.friendSecret) return
-    const auth = { code: account.friendCode, secret: account.friendSecret }
-    const grants = await this.shardGrants.pending(auth)
-    if (grants === null) {
-      this.logger.warn('Could not read queued shard adjustments')
-      return
-    }
-    if (!grants.length) return
-    const ackIds: string[] = []
-    let appliedCount = 0
-    for (const grant of grants) {
-      if (this.settingsStore.get().appliedShardGrants.includes(grant.id)) {
-        ackIds.push(grant.id)
-        continue
-      }
-      const applied = await this.cosmetics.applyGrant(grant.id, grant.delta)
-      if (applied !== 0) appliedCount += 1
-      ackIds.push(grant.id)
-    }
-    const acknowledged = await this.shardGrants.ack(auth, ackIds)
-    if (!acknowledged) {
-      this.logger.warn('Could not acknowledge shard adjustments; they will retry next launch')
-    }
-    if (appliedCount > 0) this.emit('shards-changed', { count: appliedCount })
   }
 
   private async handleGameExit(instanceId: string, code: number | null, playtimeMs: number): Promise<void> {
@@ -616,30 +551,6 @@ export class AppServices extends EventEmitter {
     return await writeGameUi(join(this.paths.instances, instanceId), values)
   }
 
-  private async trackedPlaytime(): Promise<number> {
-    const list = await this.instances.list((id) => this.launcher.isRunning(id))
-    return list.reduce((total, instance) => total + Math.max(0, instance.playtimeMs), 0)
-  }
-
-  async cosmeticsSnapshot(): Promise<CosmeticSnapshot> {
-    return this.cosmetics.snapshot(await this.trackedPlaytime())
-  }
-
-  async buyCosmetic(id: string): Promise<CosmeticSnapshot> {
-    await this.cosmetics.buy(id)
-    return await this.cosmeticsSnapshot()
-  }
-
-  async equipCosmetic(id: string): Promise<CosmeticSnapshot> {
-    await this.cosmetics.equip(id)
-    return await this.cosmeticsSnapshot()
-  }
-
-  async claimShards(): Promise<ShardClaimResult> {
-    const granted = await this.cosmetics.claim(await this.trackedPlaytime())
-    return { granted, snapshot: await this.cosmeticsSnapshot() }
-  }
-
   async scanPerformance(): Promise<PerfScanResult> {
     this.java = await scanJava(this.settingsStore.get().javaPath ? [this.settingsStore.get().javaPath] : [])
     this.hardware = await detectHardware(this.java, { refreshGpu: true })
@@ -667,7 +578,6 @@ export class AppServices extends EventEmitter {
         await this.friends.revokeChat({ code: previous.friendCode, secret: previous.friendSecret })
       }
     }
-    void this.syncShardGrants()
     return this.accountSnapshot()
   }
 
@@ -692,7 +602,6 @@ export class AppServices extends EventEmitter {
         if (previous && previous.friendCode && previous.friendSecret) {
           void this.friends.revokeChat({ code: previous.friendCode, secret: previous.friendSecret })
         }
-        void this.syncShardGrants()
         this.emit('account-changed', this.accountSnapshot())
       },
       onError: (message) => this.emit('account-error', message)

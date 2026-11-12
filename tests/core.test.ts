@@ -25,7 +25,6 @@ import {
   readGameUi,
   writeGameUi
 } from '../src/core/performance'
-import { CosmeticsService } from '../src/core/cosmetics'
 import { SettingsStore, defaultSettings, normalizeSettings } from '../src/core/settings'
 import { polarisChatFile, polarisConfigFile, supportsInGameChat } from '../src/core/instances'
 import { assertSafeSegment, isSafeSegment, readJson, writeJson } from '../src/core/fsutil'
@@ -438,42 +437,6 @@ describe('settings', () => {
     expect(defaultSettings(root).inGameChat).toBe(true)
     expect(normalizeSettings({ ...defaultSettings(root), inGameChat: false }, root).inGameChat).toBe(false)
     expect(normalizeSettings(defaultSettings(root), root).inGameChat).toBe(true)
-  })
-})
-
-describe('cosmetics economy', () => {
-  it('always owns free items and refuses unaffordable unlocks', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'polaris-cosmetics-'))
-    try {
-      const store = new SettingsStore(join(dir, 'settings.json'), dir)
-      const service = new CosmeticsService(store)
-      const snapshot = service.snapshot(0)
-      expect(snapshot.owned).toContain('badge-north')
-      expect(snapshot.owned).toContain('cape-classic')
-      expect(snapshot.shards).toBe(900)
-      await expect(service.buy('cape-supernova')).rejects.toThrow(/shards/i)
-      const afterBuy = await service.buy('badge-comet')
-      expect(afterBuy.ownedCosmetics).toContain('badge-comet')
-      expect(afterBuy.shards).toBe(450)
-      await service.equip('badge-comet')
-      expect(store.get().equippedBadge).toBe('badge-comet')
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
-  })
-
-  it('converts only new playtime into shards', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'polaris-shards-'))
-    try {
-      const store = new SettingsStore(join(dir, 'settings.json'), dir)
-      const service = new CosmeticsService(store)
-      expect(await service.claim(2 * 3_600_000)).toBe(80)
-      expect(await service.claim(2 * 3_600_000)).toBe(0)
-      expect(await service.claim(3 * 3_600_000)).toBe(40)
-      expect(store.get().shards).toBe(1020)
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
   })
 })
 

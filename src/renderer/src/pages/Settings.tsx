@@ -2,7 +2,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProper
 import type { Settings } from '@shared/types'
 import { errorMessage, useApp } from '../context'
 import { Icon, PolarisMark, type IconName } from '../components/Icons'
-import { CosmeticBadge } from '../components/Cosmetics'
 import { SkinAvatar } from '../components/SkinAvatar'
 import { Switch } from '../components/Feedback'
 import { ACCENTS, ACCENT_LABELS, WALLPAPERS } from '@shared/appearance'
@@ -233,7 +232,6 @@ export function SettingsPage(): JSX.Element {
                 <div className="account-info">
                   <strong className="account-name">
                     {account.name}
-                    {account.active && <CosmeticBadge id={boot.settings.equippedBadge} size={14} />}
                   </strong>
                   <span className="account-type">
                     {account.type === 'microsoft' ? 'Microsoft' : 'Offline'} account

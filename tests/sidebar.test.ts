@@ -21,8 +21,8 @@ function renderSidebar(options: {
     page: 'home',
     navigate: () => undefined,
     boot: {
-      appVersion: '0.4.5',
-      settings: { equippedBadge: 'badge-north' },
+      appVersion: '0.4.8',
+      settings: {},
       instances: options.instances ?? [],
       accounts: [],
       activeAccountId: null

@@ -16,7 +16,6 @@ export type Page =
   | 'instance'
   | 'discover'
   | 'performance'
-  | 'store'
   | 'settings'
   | 'friends'
   | 'chat'

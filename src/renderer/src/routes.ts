@@ -9,7 +9,6 @@ const LOADERS: Record<LazyPage, () => Promise<PageModule>> = {
   instance: () => import('./pages/Instance').then((m) => ({ default: m.InstancePage })),
   discover: () => import('./pages/Discover').then((m) => ({ default: m.DiscoverPage })),
   performance: () => import('./pages/Performance').then((m) => ({ default: m.PerformancePage })),
-  store: () => import('./pages/Store').then((m) => ({ default: m.StorePage })),
   settings: () => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })),
   friends: () => import('./pages/Friends').then((m) => ({ default: m.FriendsPage })),
   chat: () => import('./pages/Chat').then((m) => ({ default: m.ChatPage }))

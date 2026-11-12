@@ -33,7 +33,6 @@ function createPageComponents() {
     instance: lazy(() => loadPage('instance')),
     discover: lazy(() => loadPage('discover')),
     performance: lazy(() => loadPage('performance')),
-    store: lazy(() => loadPage('store')),
     settings: lazy(() => loadPage('settings')),
     friends: lazy(() => loadPage('friends')),
     chat: lazy(() => loadPage('chat'))
@@ -446,7 +445,6 @@ export default function App(): JSX.Element {
     instance: InstancePage,
     discover: DiscoverPage,
     performance: PerformancePage,
-    store: StorePage,
     settings: SettingsPage,
     friends: FriendsPage,
     chat: ChatPage
@@ -511,7 +509,6 @@ export default function App(): JSX.Element {
               {page === 'instance' && <Suspense fallback={<div className="page-loading">Loading...</div>}><InstancePage /></Suspense>}
               {page === 'discover' && <Suspense fallback={<div className="page-loading">Loading...</div>}><DiscoverPage /></Suspense>}
               {page === 'performance' && <Suspense fallback={<div className="page-loading">Loading...</div>}><PerformancePage /></Suspense>}
-              {page === 'store' && <Suspense fallback={<div className="page-loading">Loading...</div>}><StorePage /></Suspense>}
               {page === 'settings' && <Suspense fallback={<div className="page-loading">Loading...</div>}><SettingsPage /></Suspense>}
               {page === 'friends' && <Suspense fallback={<div className="page-loading">Loading...</div>}><FriendsPage /></Suspense>}
               {page === 'chat' && <Suspense fallback={<div className="page-loading">Loading...</div>}><ChatPage /></Suspense>}

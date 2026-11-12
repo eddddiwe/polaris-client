@@ -5,8 +5,6 @@ export type JvmPresetId = 'aikar' | 'low-latency' | 'zgc' | 'custom'
 export type ModSource = 'performance' | 'qol' | 'hud' | 'shaders' | 'server' | 'modpack' | 'manual'
 export type ModSortIndex = 'relevance' | 'downloads' | 'follows' | 'newest' | 'updated'
 export type WallpaperPreset = 'none' | 'aurora' | 'nebula' | 'starfield' | 'grid' | 'custom'
-export type CosmeticKind = 'badge' | 'cape'
-export type CosmeticRarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic' | 'exclusive'
 
 export interface JavaInfo {
   path: string
@@ -220,43 +218,6 @@ export interface Settings {
   /** 0–30: blur radius in CSS pixels. */
   wallpaperBlur: number
   wallpaperMotion: boolean
-  ownedCosmetics: string[]
-  equippedBadge: string
-  equippedCape: string
-  shards: number
-  /** Total playtime already converted into shards. */
-  shardsClaimedMs: number
-  /** Queued shard adjustments already applied locally, kept for idempotency. */
-  appliedShardGrants: string[]
-}
-
-export interface CosmeticItem {
-  id: string
-  name: string
-  kind: CosmeticKind
-  tagline: string
-  rarity: CosmeticRarity
-  price: number
-  /** Small vector glyph drawn inside the badge. */
-  glyph?: string
-  colors: [string, string]
-  /** Cape artwork pattern; unused for badges. */
-  pattern?: string
-}
-
-export interface CosmeticSnapshot {
-  items: CosmeticItem[]
-  owned: string[]
-  equippedBadge: string
-  equippedCape: string
-  shards: number
-  claimable: number
-  totalPlaytimeMs: number
-}
-
-export interface ShardClaimResult {
-  granted: number
-  snapshot: CosmeticSnapshot
 }
 
 export interface GameUiOptions {

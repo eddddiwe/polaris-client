@@ -16,8 +16,6 @@
 //   POST /v1/friends/respond          (authenticated)
 //   POST /v1/friends/remove-mutual    (authenticated)
 //   GET  /v1/friends/requests         (authenticated)
-//   GET  /v1/shards/pending           (authenticated; queued adjustments)
-//   POST /v1/shards/ack               (authenticated; acknowledge applied grants)
 
 const REPO = 'eddddiwe/polaris-client'
 // Matches the launcher's 32-symbol alphabet (no I, O, 0 or 1).
@@ -26,7 +24,6 @@ const SECRET_RE = /^[A-Za-z0-9_-]{32,128}$/
 const CHAT_TOKEN_RE = /^pc_[0-9a-f-]{36}$/i
 const PRESENCE_TOKEN_RE = /^ps_[0-9a-f-]{36}$/i
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const SHARD_ID_RE = /^[0-9a-f-]{36}$/i
 const MAX_FRIENDS = 200
 // Workers KV bulk reads take at most 100 keys and count as one operation.
 const KV_BULK_LIMIT = 100
@@ -238,7 +235,7 @@ async function authenticate(kv, request) {
 /**
  * Chat may authenticate with either the account secret (launcher) or a
  * short-lived, chat-scoped token (the in-game mod). The token is stored hashed
- * and never grants access to friends, shards or account endpoints.
+ * and never grants access to friends or account endpoints.
  */
 async function authenticateChat(kv, request) {
   const token = String(request.headers.get('X-Polaris-Chat-Token') || '').trim()
@@ -852,48 +849,6 @@ export default {
           from: auth.code,
           fromName: cleanText(auth.info?.name, 32) || auth.code
         })
-        return json({ ok: true })
-      }
-
-      if (path === '/v1/shards/pending' && request.method === 'GET') {
-        limitOrThrow(request, 'shards-pending', 30, 60_000)
-        const prefix = `shard:${auth.code}:`
-        const listed = await kv.list({ prefix, limit: 100 })
-        const grants = []
-        for (const entry of listed.keys || []) {
-          const id = entry.name.slice(prefix.length)
-          if (!SHARD_ID_RE.test(id)) continue
-          const raw = await kv.get(entry.name)
-          if (!raw) continue
-          let value
-          try {
-            value = JSON.parse(raw)
-          } catch {
-            continue
-          }
-          const delta = Number(value?.delta)
-          if (!Number.isFinite(delta) || delta === 0) continue
-          grants.push({
-            id,
-            delta: Math.max(-1_000_000, Math.min(1_000_000, Math.round(delta))),
-            reason: cleanText(value?.reason, 120),
-            createdAt: Number(value?.createdAt) || 0
-          })
-        }
-        grants.sort((a, b) => a.createdAt - b.createdAt)
-        return json({ grants })
-      }
-
-      if (path === '/v1/shards/ack' && request.method === 'POST') {
-        limitOrThrow(request, 'shards-ack', 30, 60_000)
-        const body = await readJson(request)
-        const ids = Array.isArray(body.ids) ? body.ids : []
-        if (ids.length > 100) return fail(400, 'Too many grants')
-        for (const value of ids) {
-          const id = String(value || '')
-          if (!SHARD_ID_RE.test(id)) continue
-          await kv.delete(`shard:${auth.code}:${id}`)
-        }
         return json({ ok: true })
       }
 

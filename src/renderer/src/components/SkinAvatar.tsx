@@ -15,7 +15,7 @@ const SCALE = 4
 const MAX_CACHED_HEADS = 200
 
 /**
- * The same account often mounts in several places at once (sidebar, store, modals).
+ * The same account often mounts in several places at once (sidebar, modals).
  * Share one crop per skin URL so repeats reuse the image load, canvas pass and data URL.
  */
 const headCache = new Map<string, Promise<string>>()

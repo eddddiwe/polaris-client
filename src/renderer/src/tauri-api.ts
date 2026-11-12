@@ -61,10 +61,6 @@ export function createTauriApi(): PolarisAPI {
     serverCommand: (instanceId, command) => invoke('server_command', { instanceId, command }),
     gameUi: (instanceId) => invoke('gameui_get', { instanceId }),
     applyGameUi: (instanceId, values) => invoke('gameui_apply', { instanceId, values }),
-    cosmetics: () => invoke('cosmetics_snapshot'),
-    buyCosmetic: (id) => invoke('cosmetics_buy', { id }),
-    equipCosmetic: (id) => invoke('cosmetics_equip', { id }),
-    claimShards: () => invoke('cosmetics_claim', { playtimeMs: 0 }),
     addOfflineAccount: (name) => invoke('accounts_offline', { name }),
     removeAccount: (id) => invoke('accounts_remove', { id }),
     setActiveAccount: (id) => invoke('accounts_active', { id }),
@@ -104,10 +100,6 @@ export function createTauriApi(): PolarisAPI {
     },
     onDeviceCode: (cb) => {
       const unlisten = (window as any).__TAURI__?.event?.listen('device-code', (e: any) => cb(e.payload))
-      return () => { unlisten?.then((f: any) => f()) }
-    },
-    onShardsChanged: (cb) => {
-      const unlisten = (window as any).__TAURI__?.event?.listen('shards-changed', () => cb())
       return () => { unlisten?.then((f: any) => f()) }
     },
     onChatMessage: (cb) => {

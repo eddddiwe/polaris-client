@@ -2,14 +2,13 @@
 
 A performance-focused Minecraft launcher and client platform for Windows, with Linux builds from
 source. Polaris combines a Prism-style instance manager with a hardware-aware performance stack,
-Modrinth discovery, local cosmetics, and a customization layer for both the launcher and the game.
+Modrinth discovery, and a customization layer for both the launcher and the game.
 
 - **Instances** — isolated game directories, per-instance memory, Java, JVM arguments and performance profiles. Vanilla, Fabric and headless dedicated servers are supported.
 - **Modpacks** — browse Modrinth modpacks and install a release as a new instance: required files, optional files, `.mrpack` overrides and a persisted pack reference. Client and server packs can carry hardware gates such as `requires: nvidia`; skipped mods keep a reason.
 - **Version-matched modding** — curated Performance, server, QoL, HUD and Visual stacks resolve through Modrinth, install dependencies, and skip anything that does not support the instance's exact Minecraft version. Mods can only be installed into Fabric instances.
 - **Project pages and updates** — search with sort and category filters, open gallery/description pages, pick any compatible release, and update every tracked mod with one batch hash lookup.
 - **Hardware-aware tuning** — CPU/GPU/RAM/Java detection assigns one of four tiers and produces Competitive, Balanced or Quality plans. Plans write a timestamped backup of `options.txt` and generate Aikar, low-latency G1 or Generational ZGC JVM flags.
-- **Cosmetics** — a 12-item local store with eight badges and four capes, funded by playtime shards: 900 to start, then 40 per tracked hour. One badge and one cape can be equipped and the icon appears next to your profile name. There is no checkout, paid currency or loot box.
 - **Appearance** — launcher wallpapers (aurora presets, animated gradients, and direct GIF/WebP/MP4 links), accent colors and motion controls. The in-game panel writes whitelisted vanilla `options.txt` keys for GUI scale, FOV, brightness, chat opacity and scale, screen effects, and the attack indicator, with a timestamped backup first.
 - **Launcher discipline** — optionally minimize the launcher and lower its process priority while Minecraft runs, pause launcher animations, and hard-link official launcher caches to save bandwidth and disk.
 - **Accounts** — offline accounts work out of the box. Microsoft sign-in uses the device-code flow with an Azure public-client ID that you supply, so Polaris never ships or borrows an OAuth client.
@@ -20,14 +19,13 @@ Modrinth discovery, local cosmetics, and a customization layer for both the laun
 
 ## Status
 
-Polaris is at **0.4.8**. Installation, Fabric mod loading, launching, log capture, mod install/remove/toggle, curated packs, update checks, `.mrpack` modpack planning, dedicated server launch, performance plans, `options.txt` writes, the local cosmetics store, launcher appearance, the in-game PolarisConfig menu and the HUD are implemented. Core logic is covered by unit tests. Game installation and Fabric loading have been exercised against live Minecraft 26.3; modpack and server flows should be treated as new.
+Polaris is at **0.4.8**. Installation, Fabric mod loading, launching, log capture, mod install/remove/toggle, curated packs, update checks, `.mrpack` modpack planning, dedicated server launch, performance plans, `options.txt` writes, launcher appearance, the in-game PolarisConfig menu and the HUD are implemented. Core logic is covered by unit tests. Game installation and Fabric loading have been exercised against live Minecraft 26.3; modpack and server flows should be treated as new.
 
 Known gaps:
 
 - Microsoft sign-in needs a user-supplied Azure client ID and Mojang's Minecraft Services authorization; unapproved apps can receive `403 Invalid app registration` (offline mode needs nothing).
 - Modpacks and mods are Fabric-only. Quilt, Forge and NeoForge packs are rejected rather than half-installed.
 - Dedicated servers are managed locally by this launcher; there is no remote panel or multi-user management.
-- Cosmetics live in the local profile. The equipped badge and cape appear next to your name inside Polaris; **custom capes for other players in-game are not shipped**. Polaris user `[P]` badges are shown in-game through the bundled PolarisConfig mod when both players opt in to presence sharing. Custom cape rendering still needs shared infrastructure and is roadmap, not a current claim.
 - Animated wallpapers apply to the launcher. The in-game panel only edits vanilla `options.txt`; no UI mods are injected, and an animated in-game wallpaper would need a client mod, so it is roadmap.
 - Windows 10/11 is the primary target. Linux packaging is available from source (`npm run dist:linux`) and CI builds an AppImage, but Linux runtime support is experimental. macOS is untested.
 - The Windows installer and portable build are unsigned, so SmartScreen may warn. Verify the published SHA-256 before running the file, and sign with a certificate you control before wide distribution.
@@ -38,11 +36,11 @@ Known gaps:
 | --- | --- |
 | ![Polaris home screen](site/assets/screenshots/home.jpg) | ![Per-instance performance plan](site/assets/screenshots/performance.jpg) |
 
-| Cosmetics | Appearance |
+| Appearance | In-game panel |
 | --- | --- |
-| ![Polaris cosmetics store](site/assets/screenshots/store.jpg) | ![Appearance settings](site/assets/screenshots/appearance.jpg) |
+| ![Appearance settings](site/assets/screenshots/appearance.jpg) | ![In-game options panel](site/assets/screenshots/game-ui.jpg) |
 
-The full gallery, including animated-wallpaper and in-game-panel shots, is available locally. The screenshots are captured from the renderer mock, so no real account data is shown.
+The full gallery, including in-game-panel and instance-library shots, is available locally. The screenshots are captured from the renderer mock, so no real account data is shown.
 
 ## Getting started
 
@@ -82,13 +80,7 @@ npm.cmd run dev
 
 Without `POLARIS_HOME`, Polaris stores data in `%APPDATA%\Polaris` on Windows and `~/.config/Polaris` on Linux. On Windows, a `portable.txt` file next to a packaged executable switches storage to a `data` folder next to the executable.
 
-## Cosmetics and appearance
-
-Cosmetics are deliberately local-first:
-
-- Shards live in `settings.json` alongside owned items and the equipped badge/cape. There is no checkout or purchase flow; queued shard adjustments apply while the launcher is running or at startup.
-- The store is a normal page with the same catalog and prices for every account; there is no privileged store mode.
-- The equipped badge/cape is stored in the local settings and appears next to the profile name in the launcher. Cross-player cape visibility in Minecraft requires shared infrastructure that is not part of 0.4.8; the `[P]` presence badge is available through PolarisConfig when both players enable presence sharing.
+## Appearance
 
 Launcher appearance supports wallpaper presets, an animated aurora, direct GIF/WebP/MP4 wallpaper links, dim/blur tuning, accent colors and reduced-motion behavior. The in-game options panel is a careful writer, not a mod injector: it only edits whitelisted vanilla keys in `options.txt`, creates a timestamped backup before writing, and asks you to close the game first. In-game animated wallpapers are not faked.
 
@@ -109,7 +101,7 @@ Polaris then requests `XboxLive.signin offline_access`, exchanges the Microsoft 
 
 ```
 <Polaris home>/
-  settings.json           launcher settings, appearance, cosmetics and shard balance
+  settings.json           launcher settings and appearance
   accounts.json           offline and Microsoft accounts (tokens included)
   instances/<id>/         one isolated game or server directory per instance
     instance.json         instance configuration (kind, memory, port, EULA, pack reference)
@@ -127,11 +119,11 @@ Polaris then requests `XboxLive.signin offline_access`, exchanges the Microsoft 
 
 Polaris runs a Node.js core in Electron's main process and a sandboxed React renderer:
 
-- `src/core` — installation, version merging, argument construction, game/server launch lifecycle, performance and JVM planning, `options.txt` read/write, cosmetics, Modrinth access, mod/pack management, `.mrpack` parsing and extraction, dedicated-server runtime setup, accounts and filesystem guards.
+- `src/core` — installation, version merging, argument construction, game/server launch lifecycle, performance and JVM planning, `options.txt` read/write, Modrinth access, mod/pack management, `.mrpack` parsing and extraction, dedicated-server runtime setup, accounts and filesystem guards.
 - `src/main` — service composition, IPC handlers, window lifecycle and launcher discipline.
 - `src/preload` — the only bridge between renderer and main (`contextBridge`, `sandbox: true`, `nodeIntegration: false`).
 - `src/renderer` — React UI and the polished appearance surfaces. A mock API in `src/renderer/src/mock.ts` lets the UI run in a plain browser for design work and screenshots.
-- `src/shared` — types, curated pack definitions, the cosmetics catalog, appearance presets and IPC channel names shared by both sides.
+- `src/shared` — types, curated pack definitions, appearance presets and IPC channel names shared by both sides.
 - `site` — the standalone static showcase. No renderer code is imported by the site.
 - `build/icon.svg` — the original Polaris mark; `scripts/render-icons.cjs` generates the icon set.
 

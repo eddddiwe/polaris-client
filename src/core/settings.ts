@@ -1,14 +1,6 @@
 import { pathExists, readJson, writeJson } from './fsutil'
 import type { Settings, WallpaperPreset } from '../shared/types'
 import { WALLPAPERS } from '../shared/appearance'
-import {
-  DEFAULT_BADGE,
-  DEFAULT_CAPE,
-  FREE_COSMETICS,
-  STARTER_SHARDS,
-  cosmeticById,
-  ownedCosmetics
-} from '../shared/cosmetics'
 
 export function defaultSettings(root: string): Settings {
   return {
@@ -29,13 +21,7 @@ export function defaultSettings(root: string): Settings {
     wallpaperUrl: '',
     wallpaperDim: 50,
     wallpaperBlur: 0,
-    wallpaperMotion: true,
-    ownedCosmetics: [...FREE_COSMETICS],
-    equippedBadge: DEFAULT_BADGE,
-    equippedCape: DEFAULT_CAPE,
-    shards: STARTER_SHARDS,
-    shardsClaimedMs: 0,
-    appliedShardGrants: []
+    wallpaperMotion: true
   }
 }
 
@@ -92,9 +78,6 @@ export class SettingsStore {
 
 export function normalizeSettings(input: Settings, root: string): Settings {
   const wallpapers = new Set<WallpaperPreset>(WALLPAPERS.map((item) => item.id))
-  const owned = ownedCosmetics(input.ownedCosmetics)
-  const badge = cosmeticById(input.equippedBadge)
-  const cape = cosmeticById(input.equippedCape)
   return {
     ...input,
     inGameChat: input.inGameChat !== false,
@@ -105,15 +88,7 @@ export function normalizeSettings(input: Settings, root: string): Settings {
     wallpaperUrl: typeof input.wallpaperUrl === 'string' ? input.wallpaperUrl.trim().slice(0, 2048) : '',
     wallpaperDim: clamp(input.wallpaperDim, 0, 90),
     wallpaperBlur: clamp(input.wallpaperBlur, 0, 30),
-    wallpaperMotion: Boolean(input.wallpaperMotion),
-    ownedCosmetics: owned,
-    equippedBadge: badge?.kind === 'badge' && owned.includes(badge.id) ? badge.id : DEFAULT_BADGE,
-    equippedCape: cape?.kind === 'cape' && owned.includes(cape.id) ? cape.id : DEFAULT_CAPE,
-    shards: clamp(input.shards, 0, 1_000_000_000),
-    shardsClaimedMs: clamp(input.shardsClaimedMs, 0, Number.MAX_SAFE_INTEGER),
-    appliedShardGrants: Array.isArray(input.appliedShardGrants)
-      ? [...new Set(input.appliedShardGrants.filter((id) => typeof id === 'string'))]
-      : []
+    wallpaperMotion: Boolean(input.wallpaperMotion)
   }
 }
 

@@ -273,7 +273,6 @@ function wireServices(services: AppServices, win: BrowserWindow): () => void {
   listen('device-code', (info) => send(win, EVENTS.deviceCode, info))
   listen('account-changed', (snapshot) => send(win, EVENTS.accountChanged, snapshot))
   listen('account-error', (message) => send(win, EVENTS.accountError, message))
-  listen('shards-changed', () => send(win, EVENTS.shardsChanged, {}))
   listen('chat-message', (message) => send(win, EVENTS.chatMessage, message))
   listen('chat-typing', (typing) => send(win, EVENTS.chatTyping, typing))
   listen('chat-state', (state) => send(win, EVENTS.chatState, state))

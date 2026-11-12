@@ -286,11 +286,6 @@ export function registerIpc(services: AppServices): void {
     services.applyGameUi(instanceId, values)
   )
 
-  handle(IPC.cosmeticsSnapshot, async () => services.cosmeticsSnapshot())
-  handle(IPC.cosmeticsBuy, async (id: string) => services.buyCosmetic(id))
-  handle(IPC.cosmeticsEquip, async (id: string) => services.equipCosmetic(id))
-  handle(IPC.cosmeticsClaim, async () => services.claimShards())
-
   handle(IPC.accountsOffline, async (name: string) => services.addOffline(name))
   handle(IPC.accountsRemove, async (id: string) => services.removeAccount(id))
   handle(IPC.accountsActive, async (id: string) => services.setActiveAccount(id))

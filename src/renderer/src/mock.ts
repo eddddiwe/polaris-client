@@ -1,7 +1,6 @@
 import type {
   AccountSnapshot,
   Bootstrap,
-  CosmeticSnapshot,
   CreateFromPackInput,
   CreateInstanceInput,
   DeviceCodeInfo,
@@ -30,11 +29,9 @@ import type {
   PerfProfileId,
   PerfScanResult,
   Settings,
-  ShardClaimResult,
   VersionSummary
 } from '@shared/types'
 import { PACKS } from '@shared/packs'
-import { COSMETICS, cosmeticById, shardsForPlaytime } from '@shared/cosmetics'
 
 const java: JavaInfo[] = [
   {
@@ -178,13 +175,7 @@ let settings: Settings = {
   wallpaperUrl: '',
   wallpaperDim: 50,
   wallpaperBlur: 0,
-  wallpaperMotion: true,
-  ownedCosmetics: ['badge-north', 'badge-comet', 'badge-aurora', 'cape-classic', 'cape-aurora'],
-  equippedBadge: 'badge-aurora',
-  equippedCape: 'cape-aurora',
-  shards: 780,
-  shardsClaimedMs: 0,
-  appliedShardGrants: []
+  wallpaperMotion: true
 }
 
 let mockGameUi: GameUiOptions = {
@@ -195,23 +186,6 @@ let mockGameUi: GameUiOptions = {
   chatScale: 1,
   screenEffectScale: 1,
   attackIndicator: 1
-}
-
-function playtimeTotal(): number {
-  return instances.reduce((total, instance) => total + instance.playtimeMs, 0)
-}
-
-function cosmeticSnapshot(): CosmeticSnapshot {
-  const total = playtimeTotal()
-  return {
-    items: COSMETICS,
-    owned: [...settings.ownedCosmetics],
-    equippedBadge: settings.equippedBadge,
-    equippedCape: settings.equippedCape,
-    shards: settings.shards,
-    claimable: Math.max(0, shardsForPlaytime(total) - shardsForPlaytime(settings.shardsClaimedMs)),
-    totalPlaytimeMs: total
-  }
 }
 
 const versions: VersionSummary[] = [
@@ -942,37 +916,6 @@ export function createMockApi(): Window['polaris'] {
       }
       return { values: { ...mockGameUi }, changed: 3 }
     },
-    cosmetics: async () => cosmeticSnapshot(),
-    buyCosmetic: async (id) => {
-      await sleep(250)
-      const item = cosmeticById(id)
-      if (!item) throw new Error('Unknown cosmetic.')
-      if (settings.ownedCosmetics.includes(id)) throw new Error('You already own that cosmetic.')
-      if (settings.shards < item.price) throw new Error('Not enough shards for that cosmetic.')
-      settings = {
-        ...settings,
-        shards: settings.shards - item.price,
-        ownedCosmetics: [...settings.ownedCosmetics, id]
-      }
-      return cosmeticSnapshot()
-    },
-    equipCosmetic: async (id) => {
-      await sleep(160)
-      const item = cosmeticById(id)
-      if (!item) throw new Error('Unknown cosmetic.')
-      if (!settings.ownedCosmetics.includes(id)) throw new Error('Unlock that cosmetic first.')
-      settings = item.kind === 'badge' ? { ...settings, equippedBadge: id } : { ...settings, equippedCape: id }
-      return cosmeticSnapshot()
-    },
-    claimShards: async (): Promise<ShardClaimResult> => {
-      await sleep(300)
-      const total = playtimeTotal()
-      const granted = Math.max(0, shardsForPlaytime(total) - shardsForPlaytime(settings.shardsClaimedMs))
-      if (granted > 0) {
-        settings = { ...settings, shards: settings.shards + granted, shardsClaimedMs: total }
-      }
-      return { granted, snapshot: cosmeticSnapshot() }
-    },
     addOfflineAccount: async (name) => {
       const account = {
         id: `offline:${name.toLowerCase()}`,
@@ -1071,7 +1014,6 @@ export function createMockApi(): Window['polaris'] {
     onAccountChanged: () => () => undefined,
     onAccountError: () => () => undefined,
     onDeviceCode: () => () => undefined,
-    onShardsChanged: () => () => undefined,
     onChatMessage: () => () => undefined,
     onChatTyping: () => () => undefined,
     onChatState: () => () => undefined

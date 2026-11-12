@@ -11,8 +11,8 @@ process. The renderer never receives filesystem or shell access directly.
 | Main | `src/main` | Window lifecycle, IPC registration, services, launcher discipline |
 | Core | `src/core` | Mojang/Fabric installation, launch arguments, Modrinth, performance, accounts |
 | Preload | `src/preload` | `contextBridge` API surface; one function per IPC channel |
-| Renderer | `src/renderer` | React UI, navigation, appearance/cosmetics surfaces, mock data for browser previews |
-| Shared | `src/shared` | TypeScript types, IPC names, curated packs, cosmetics catalog, appearance presets |
+| Renderer | `src/renderer` | React UI, navigation, appearance surfaces, mock data for browser previews |
+| Shared | `src/shared` | TypeScript types, IPC names, curated packs, appearance presets |
 
 Browser window settings:
 
@@ -77,9 +77,8 @@ temporary paths and promoted only after verification.
    `instances/<id>/logs/latest.log`.
 7. Emit `game-started`; the main process optionally minimizes the window and sets the launcher to
    below-normal priority.
-8. On exit, persist `lastPlayed` and accumulated `playtimeMs` (also the source of cosmetics
-   shard accrual), restore priority and window state, then emit `game-exited` and refresh
-   summaries.
+8. On exit, persist `lastPlayed` and accumulated `playtimeMs`, restore priority and window
+   state, then emit `game-exited` and refresh summaries.
 
 `finish` awaits the exit persistence callback (with a four-second cap) before emitting the exit
 event, preventing the UI from refreshing before the new playtime is written.
@@ -124,14 +123,7 @@ The JVM builder emits exactly one `-XX:MaxGCPauseMillis` value (a duplicate was 
 testing). The game JVM is separate from the Electron process; lowering launcher priority cannot
 slow the game.
 
-## Cosmetics and appearance
-
-`src/shared/cosmetics.ts` is the catalog and price list (12 items: eight badges, four capes).
-`src/core/cosmetics.ts` validates ownership and equips, grants 900 starter shards plus 40 per
-tracked playtime hour, and persists the balance, owned items and equipped badge/cape in
-`settings.json`. The renderer receives the store state through the same typed API as the rest of
-the app. There is no checkout, paid currency or economy server; cross-player in-game visibility is
-not shipped and would need a shared backend or companion relay/mod.
+## Appearance
 
 `src/shared/appearance.ts` defines the wallpaper presets and accent colors. Settings persist the
 selected wallpaper, a direct GIF/WebP/MP4 URL, dim/blur tuning, motion preference and accent in
@@ -198,8 +190,8 @@ plaintext value so login still works.
 ## Renderer
 
 `src/renderer/src/App.tsx` owns boot state, navigation, launch state, toasts, the global confirm
-dialog and automatic mod-update checks. Pages are plain React components. The appearance,
-cosmetics and in-game panels share the same settings and boot provider as the rest of the UI.
+dialog and automatic mod-update checks. Pages are plain React components. The appearance and
+in-game panels share the same settings and boot provider as the rest of the UI.
 `mock.ts` implements the same API against in-memory data when `window.polaris` is absent, so the UI
 can be developed in a normal browser and captured for the site.
 
@@ -237,7 +229,7 @@ imports from the renderer. Vite serves it on port 4180 for local review (`npm ru
 the production copy to `out/site` (`npm run build:site`). The gallery is captured from the
 renderer mock, so it contains no real account or token data. Release copy and performance numbers
 are kept honest: the site explains the performance lab from the actual plan logic and labels
-unshipped cross-player cosmetics and in-game animated wallpapers as roadmap. The download section
+in-game animated wallpapers as roadmap. The download section
 serves the real Windows installer and its SHA-256; Linux is presented as an experimental source
 build rather than a hosted binary.
 
@@ -257,8 +249,8 @@ build rather than a hosted binary.
 ## Testing
 
 `tests/core.test.ts` covers rule evaluation, Maven parsing, version merging, native resolution,
-argument flattening, offline UUIDs, JVM flags, profile options, heap clamping, the cosmetics
-economy, in-game `options.txt` round-trips and clamping, pack hardware gates and server targets,
+argument flattening, offline UUIDs, JVM flags, profile options, heap clamping, in-game
+`options.txt` round-trips and clamping, pack hardware gates and server targets,
 ZGC generation gating, `.mrpack` parsing/loader rejection and path guards. Live integration testing
 was performed against Minecraft 26.3 with Fabric 0.19.5, Java 25 and a 17-mod performance/QoL
 stack, including launch, in-game mod initialization, stop, playtime persistence and log capture.

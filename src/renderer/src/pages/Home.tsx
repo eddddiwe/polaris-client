@@ -2,7 +2,6 @@ import { useCallback, useMemo, type ChangeEvent, type CSSProperties, type MouseE
 import { packsFor } from '@shared/packs'
 import { formatPlaytime, formatRelative, useApp } from '../context'
 import { Icon, PolarisMark } from '../components/Icons'
-import { CosmeticBadge } from '../components/Cosmetics'
 import { EmptyState } from '../components/Feedback'
 import { canLaunchFromHome } from './homeLaunch'
 
@@ -123,10 +122,7 @@ export function HomePage(): JSX.Element {
       <div className="home-topline">
         <span className="home-hello">
           {greeting()} —{' '}
-          <b className="name-with-badge">
-            {account?.name ?? 'no account'}
-            {account && <CosmeticBadge id={boot.settings.equippedBadge} size={15} />}
-          </b>
+          <b>{account?.name ?? 'no account'}</b>
         </span>
         <span className="home-date">{dateLabel}</span>
       </div>

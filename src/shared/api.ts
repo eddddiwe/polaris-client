@@ -3,7 +3,6 @@ import type {
   Bootstrap,
   ChatMessage,
   ChatTyping,
-  CosmeticSnapshot,
   Friend,
   FriendSnapshot,
   CreateFromPackInput,
@@ -38,7 +37,6 @@ import type {
   PerfScanResult,
   ProgressEvent,
   Settings,
-  ShardClaimResult,
   UpdateInfo,
   VersionSummary
 } from './types'
@@ -108,11 +106,6 @@ export interface PolarisAPI {
   gameUi(instanceId: string): Promise<GameUiSnapshot>
   applyGameUi(instanceId: string, values: Partial<GameUiOptions>): Promise<GameUiApplyResult>
 
-  cosmetics(): Promise<CosmeticSnapshot>
-  buyCosmetic(id: string): Promise<CosmeticSnapshot>
-  equipCosmetic(id: string): Promise<CosmeticSnapshot>
-  claimShards(): Promise<ShardClaimResult>
-
   addOfflineAccount(name: string): Promise<AccountSnapshot>
   removeAccount(id: string): Promise<AccountSnapshot>
   setActiveAccount(id: string): Promise<AccountSnapshot>
@@ -147,7 +140,6 @@ export interface PolarisAPI {
   onAccountChanged(cb: (snapshot: AccountSnapshot) => void): () => void
   onAccountError(cb: (message: string) => void): () => void
   onDeviceCode(cb: (info: DeviceCodeInfo) => void): () => void
-  onShardsChanged(cb: () => void): () => void
   onChatMessage(cb: (message: ChatMessage) => void): () => void
   onChatTyping(cb: (typing: ChatTyping) => void): () => void
   onChatState(cb: (state: 'connecting' | 'connected' | 'disconnected') => void): () => void

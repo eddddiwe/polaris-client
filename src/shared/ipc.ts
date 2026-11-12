@@ -39,10 +39,6 @@ export const IPC = {
   accountsRemove: 'accounts:remove',
   accountsActive: 'accounts:active',
   accountsMicrosoft: 'accounts:microsoft',
-  cosmeticsSnapshot: 'cosmetics:snapshot',
-  cosmeticsBuy: 'cosmetics:buy',
-  cosmeticsEquip: 'cosmetics:equip',
-  cosmeticsClaim: 'cosmetics:claim',
   gameUiGet: 'gameui:get',
   gameUiApply: 'gameui:apply',
   settingsUpdate: 'settings:update',
@@ -76,7 +72,6 @@ export const EVENTS = {
   accountError: 'event:account-error',
   deviceCode: 'event:device-code',
   instanceChanged: 'event:instance-changed',
-  shardsChanged: 'event:shards-changed',
   chatMessage: 'event:chat-message',
   chatTyping: 'event:chat-typing',
   chatState: 'event:chat-state'

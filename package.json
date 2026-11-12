@@ -131,7 +131,7 @@
       "executableName": "polaris-client",
       "artifactName": "Polaris-Client-${version}-${arch}.${ext}",
       "synopsis": "Performance-first Minecraft launcher",
-      "description": "Polaris Client is a performance-first Minecraft launcher with hardware-aware profiles, Modrinth mods and modpacks, local server management, and local-first cosmetics."
+      "description": "Polaris Client is a performance-first Minecraft launcher with hardware-aware profiles, Modrinth mods and modpacks, local server management, and a customizable launcher."
     }
   }
 }

@@ -48,8 +48,6 @@ export type IconName =
   | 'image'
   | 'server'
   | 'arrowUp'
-  | 'gem'
-  | 'bag'
 
 export const Icon = memo(function Icon({
   name,
@@ -388,21 +386,6 @@ function buildGlyph(name: IconName): JSX.Element {
         <>
           <path d="M12 20V5" />
           <path d="m6 11 6-6 6 6" />
-        </>
-      )
-    case 'gem':
-      return (
-        <>
-          <path d="m12 3 7 5.2L16.4 21h-8.8L5 8.2 12 3Z" />
-          <path d="m5 8.2 7 3.1 7-3.1M12 11.3V21" />
-        </>
-      )
-    case 'bag':
-      return (
-        <>
-          <path d="M5 8h14l-1 12H6L5 8Z" />
-          <path d="M9 8V6.7A3 3 0 0 1 12 4a3 3 0 0 1 3 2.7V8" />
-          <path d="M9.5 12.5h5" />
         </>
       )
   }

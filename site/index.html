@@ -6,7 +6,7 @@
     <title>Polaris - A performance-focused Minecraft launcher</title>
     <meta
       name="description"
-      content="Polaris is a performance-focused Minecraft launcher for Windows, with Linux source builds. Hardware-aware profiles, verified Modrinth mods, Fabric modpacks, dedicated servers, and local-first cosmetics."
+      content="Polaris is a performance-focused Minecraft launcher for Windows, with Linux source builds. Hardware-aware profiles, verified Modrinth mods, Fabric modpacks, and dedicated servers."
     />
     <meta name="theme-color" content="#06070c" />
     <meta name="color-scheme" content="dark" />
@@ -47,20 +47,8 @@
           <rect x="6" y="6" width="12" height="12" rx="2" />
           <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
         </symbol>
-        <symbol id="i-crown" viewBox="0 0 24 24">
-          <path d="m3 7 4 3 5-6 5 6 4-3-2 12H5L3 7Z" />
-          <path d="M5 19h14" />
-        </symbol>
-        <symbol id="i-eye" viewBox="0 0 24 24">
-          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
-          <circle cx="12" cy="12" r="3" />
-        </symbol>
         <symbol id="i-flame" viewBox="0 0 24 24">
           <path d="M12 3c1.5 3.5-1 5-1 7a2 2 0 0 0 4 0c0-.7-.2-1.4-.5-2 2.6 1.8 4.5 4.3 4.5 7a7 7 0 0 1-14 0c0-4 3-7 7-12Z" />
-        </symbol>
-        <symbol id="i-gem" viewBox="0 0 24 24">
-          <path d="M6 3h12l4 6-10 12L2 9l4-6Z" />
-          <path d="M2 9h20M8 3l4 18 4-18" />
         </symbol>
         <symbol id="i-image" viewBox="0 0 24 24">
           <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -92,9 +80,6 @@
           <path d="m12 3 8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3Z" />
           <path d="m8.8 12 2.2 2 4.2-4.5" />
         </symbol>
-        <symbol id="i-snow" viewBox="0 0 24 24">
-          <path d="M12 2v20M4.2 6.5l15.6 11M19.8 6.5l-15.6 11M8 4l4 3 4-3M8 20l4-3 4 3" />
-        </symbol>
         <symbol id="i-sparkles" viewBox="0 0 24 24">
           <path d="m12 3 1.6 5.4L19 10l-5.4 1.6L12 17l-1.6-5.4L5 10l5.4-1.6L12 3Z" />
           <path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z" />
@@ -123,7 +108,6 @@
         <nav class="site-nav" id="site-nav" aria-label="Main navigation">
           <a href="#performance">Performance</a>
           <a href="#features">Features</a>
-          <a href="#cosmetics">Cosmetics</a>
           <a href="#screenshots">Screenshots</a>
           <a href="#faq">FAQ</a>
           <a class="nav-source" href="#download">Build</a>
@@ -235,11 +219,6 @@
               <strong>3</strong>
               <span>tuned profiles</span>
               <p>Competitive, Balanced, Quality.</p>
-            </div>
-            <div class="stat">
-              <strong>12</strong>
-              <span>cosmetics at launch</span>
-              <p>Eight badges. Four capes.</p>
             </div>
             <div class="stat">
               <strong>0</strong>
@@ -500,14 +479,14 @@
               <span class="feature-icon tone-green">
                 <svg class="icon" aria-hidden="true"><use href="#i-sparkles" /></svg>
               </span>
-              <h3>Local-first progress</h3>
+              <h3>Local-first settings</h3>
               <p>
-                Shards, owned cosmetics, and wallpapers live in your local settings. No checkout,
-                no real-money purchases, and no analytics SDKs. Microsoft sign-in stays on your machine.
+                Wallpapers, instance options, and account data live in your local settings. No
+                analytics SDKs. Microsoft sign-in stays on your machine.
               </p>
               <div class="feature-facts" aria-hidden="true">
-                <span class="fact-pill"><svg class="icon"><use href="#i-gem" /></svg>900 starter</span>
                 <span class="fact-pill">saved locally</span>
+                <span class="fact-pill">no analytics</span>
               </div>
             </article>
           </div>
@@ -618,150 +597,11 @@
         </div>
       </section>
 
-      <section class="section cosmetics-section" id="cosmetics" aria-labelledby="cosmetics-title">
-        <div class="wrap">
-          <div class="cosmetics-intro">
-            <div class="cosmetics-copy" data-reveal>
-              <span class="eyebrow">03 · Cosmetics</span>
-              <h2 id="cosmetics-title">A little orbit for your profile.</h2>
-              <p>
-                Earn shards by playing. Spend them on badges and capes that sit next to your name
-                in the launcher. No checkout, no loot boxes, no expiry.
-              </p>
-              <div class="cos-stats">
-                <div><strong>900</strong><span>starter shards</span></div>
-                <div><strong>+40</strong><span>per tracked hour</span></div>
-                <div><strong>12</strong><span>items at launch</span></div>
-              </div>
-              <div class="boundary">
-                <svg class="icon" aria-hidden="true"><use href="#i-info" /></svg>
-                <p>
-                  <strong>Where it works:</strong> badges and capes appear on your profile, the
-                  account switcher, and the Home hero inside Polaris. Other players seeing them
-                  in-game needs a companion relay — that is roadmap, not a shipping claim.
-                </p>
-              </div>
-              <p class="split-note">
-                <svg class="icon" aria-hidden="true"><use href="#i-info" /></svg>
-                Shards are local, non-transferable, and have no monetary value. There is no
-                checkout or real-money purchase in this build.
-              </p>
-            </div>
-            <div class="cosmetics-media" data-reveal>
-              <figure class="shot-frame">
-                <img
-                  src="assets/screenshots/store.jpg"
-                  width="1464"
-                  height="941"
-                  loading="lazy"
-                  decoding="async"
-                  alt="Polaris cosmetics store showing the shard balance, profile preview, badges, capes, and purchase controls."
-                />
-              </figure>
-              <span class="media-tag media-tag--gem">
-                <svg class="icon" aria-hidden="true"><use href="#i-gem" /></svg>
-                Preview only · 780
-              </span>
-            </div>
-          </div>
-
-          <div class="cos-rail">
-            <article class="cos-item" data-reveal>
-              <div class="cos-art badge-art" style="--c1: #5eead4; --c2: #6366f1" aria-hidden="true">
-                <span class="badge-emblem"><svg class="icon"><use href="#i-crown" /></svg></span>
-              </div>
-              <div class="cos-meta">
-                <div>
-                  <h3>Aurora Crown</h3>
-                  <p><span class="rarity legendary">Legendary</span> Badge</p>
-                </div>
-                <span class="cos-price"><svg class="icon" aria-hidden="true"><use href="#i-gem" /></svg>1,400</span>
-              </div>
-            </article>
-            <article class="cos-item" data-reveal>
-              <div class="cos-art cape-art" style="--c1: #fb7185; --c2: #fbbf24" aria-hidden="true">
-                <span class="cape-shape cape-supernova"><i></i></span>
-              </div>
-              <div class="cos-meta">
-                <div>
-                  <h3>Supernova</h3>
-                  <p><span class="rarity legendary">Legendary</span> Cape</p>
-                </div>
-                <span class="cos-price"><svg class="icon" aria-hidden="true"><use href="#i-gem" /></svg>1,600</span>
-              </div>
-            </article>
-            <article class="cos-item" data-reveal>
-              <div class="cos-art badge-art" style="--c1: #e0f2fe; --c2: #38bdf8" aria-hidden="true">
-                <span class="badge-emblem"><svg class="icon"><use href="#i-snow" /></svg></span>
-              </div>
-              <div class="cos-meta">
-                <div>
-                  <h3>Frostline</h3>
-                  <p><span class="rarity rare">Rare</span> Badge</p>
-                </div>
-                <span class="cos-price"><svg class="icon" aria-hidden="true"><use href="#i-gem" /></svg>500</span>
-              </div>
-            </article>
-            <article class="cos-item" data-reveal>
-              <div class="cos-art cape-art" style="--c1: #0f172a; --c2: #22d3ee" aria-hidden="true">
-                <span class="cape-shape cape-grid"><i></i></span>
-              </div>
-              <div class="cos-meta">
-                <div>
-                  <h3>Night Grid</h3>
-                  <p><span class="rarity rare">Rare</span> Cape</p>
-                </div>
-                <span class="cos-price"><svg class="icon" aria-hidden="true"><use href="#i-gem" /></svg>600</span>
-              </div>
-            </article>
-            <article class="cos-item" data-reveal>
-              <div class="cos-art badge-art" style="--c1: #f0abfc; --c2: #7c3aed" aria-hidden="true">
-                <span class="badge-emblem"><svg class="icon"><use href="#i-sparkles" /></svg></span>
-              </div>
-              <div class="cos-meta">
-                <div>
-                  <h3>Nova</h3>
-                  <p><span class="rarity epic">Epic</span> Badge</p>
-                </div>
-                <span class="cos-price"><svg class="icon" aria-hidden="true"><use href="#i-gem" /></svg>850</span>
-              </div>
-            </article>
-            <article class="cos-item" data-reveal>
-              <div class="cos-art badge-art" style="--c1: #a78bfa; --c2: #111827" aria-hidden="true">
-                <span class="badge-emblem"><svg class="icon"><use href="#i-eye" /></svg></span>
-              </div>
-              <div class="cos-meta">
-                <div>
-                  <h3>Void Eye</h3>
-                  <p><span class="rarity epic">Epic</span> Badge</p>
-                </div>
-                <span class="cos-price"><svg class="icon" aria-hidden="true"><use href="#i-gem" /></svg>900</span>
-              </div>
-            </article>
-          </div>
-
-          <div class="shard-steps">
-            <div class="shard-step">
-              <span class="step-index">01</span>
-              <div><strong>Start with 900.</strong><p>Free shards land in your local profile on first run.</p></div>
-            </div>
-            <div class="shard-step">
-              <span class="step-index">02</span>
-              <div><strong>Play to earn.</strong><p>Forty shards per tracked hour. No daily chores, no streaks.</p></div>
-            </div>
-            <div class="shard-step">
-              <span class="step-index">03</span>
-              <div><strong>Equip and go.</strong><p>One badge, one cape. The choice saves with your settings.</p></div>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <section class="section" id="appearance" aria-labelledby="appearance-title">
         <div class="wrap">
           <div class="appearance-grid">
             <div class="appearance-copy" data-reveal>
-              <span class="eyebrow">04 · Appearance</span>
+              <span class="eyebrow">03 · Appearance</span>
               <h2 id="appearance-title">The launcher should look like yours.</h2>
               <p>
                 Four animated wallpapers, six accent colors, and a direct link for your own loop.
@@ -868,7 +708,7 @@
               <span class="media-tag">In-game interface</span>
             </div>
             <div class="gameui-copy" data-reveal>
-              <span class="eyebrow">05 · In-game</span>
+              <span class="eyebrow">04 · In-game</span>
               <h2 id="game-ui-title">Small knobs. Real comfort.</h2>
               <p>
                 GUI scale, FOV, brightness, chat opacity and scale, screen effects, and the attack
@@ -905,10 +745,10 @@
         <div class="wrap">
           <header class="section-head section-head--row" data-reveal>
             <div>
-              <span class="eyebrow">06 · Screenshots</span>
+              <span class="eyebrow">05 · Screenshots</span>
               <h2 id="screenshots-title">A look around.</h2>
             </div>
-            <p>Actual windows, actual data, no staged mockups. Click any shot to open it larger.</p>
+            <p>Rendered from the current launcher with sample data. Click any shot to open it larger.</p>
           </header>
 
           <div class="gallery">
@@ -961,28 +801,16 @@
               <span class="shot-cap"><span><strong>Performance plan</strong>Visible before the launch.</span><span class="shot-open"><svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span></span>
             </button>
             <button
-              class="shot shot-span-3"
+              class="shot shot-span-4"
               type="button"
               data-full="assets/screenshots/logs.jpg"
-              data-title="Server console"
-              data-caption="Start, stop, and read the log without leaving the launcher."
-              aria-label="Open screenshot: Server console"
+              data-title="Game output"
+              data-caption="Launch logs, without leaving the launcher."
+              aria-label="Open screenshot: Game output"
               data-reveal
             >
-              <img src="assets/screenshots/logs.jpg" width="1464" height="941" loading="lazy" decoding="async" alt="Server console with startup logs." />
-              <span class="shot-cap"><span><strong>Server console</strong>Until the first “Done”.</span><span class="shot-open"><svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span></span>
-            </button>
-            <button
-              class="shot shot-span-3"
-              type="button"
-              data-full="assets/screenshots/store.jpg"
-              data-title="Cosmetics"
-              data-caption="Shards, badges, capes, and a local-first profile."
-              aria-label="Open screenshot: Cosmetics"
-              data-reveal
-            >
-              <img src="assets/screenshots/store.jpg" width="1464" height="941" loading="lazy" decoding="async" alt="Polaris cosmetics store." />
-              <span class="shot-cap"><span><strong>Cosmetics</strong>A little orbit for your name.</span><span class="shot-open"><svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span></span>
+              <img src="assets/screenshots/logs.jpg" width="1464" height="941" loading="lazy" decoding="async" alt="Game output with startup logs." />
+              <span class="shot-cap"><span><strong>Game output</strong>From launch to the first frame.</span><span class="shot-open"><svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span></span>
             </button>
             <button
               class="shot shot-span-2"
@@ -997,16 +825,16 @@
               <span class="shot-cap"><span><strong>Appearance</strong>Make it yours.</span><span class="shot-open"><svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span></span>
             </button>
             <button
-              class="shot shot-span-4"
+              class="shot shot-span-6"
               type="button"
-              data-full="assets/screenshots/wallpaper.jpg"
-              data-title="Aurora wallpaper"
-              data-caption="Animated, dimmed, blurred, and paused during gameplay."
-              aria-label="Open screenshot: Aurora wallpaper"
+              data-full="assets/screenshots/instances.jpg"
+              data-title="Instance library"
+              data-caption="Separate game directories, mods, and performance policy."
+              aria-label="Open screenshot: Instance library"
               data-reveal
             >
-              <img src="assets/screenshots/wallpaper.jpg" width="1464" height="941" loading="lazy" decoding="async" alt="Polaris home screen with an animated aurora wallpaper." />
-              <span class="shot-cap"><span><strong>Aurora, in place</strong>Motion that knows when to stop.</span><span class="shot-open"><svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span></span>
+              <img src="assets/screenshots/instances.jpg" width="1464" height="941" loading="lazy" decoding="async" alt="Polaris instances page with four isolated game and server instances." />
+              <span class="shot-cap"><span><strong>Instance library</strong>One folder per setup.</span><span class="shot-open"><svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span></span>
             </button>
           </div>
         </div>
@@ -1017,7 +845,7 @@
           <div class="download-card" data-reveal>
             <img class="download-mark" src="assets/polaris.svg" width="64" height="64" alt="" aria-hidden="true" />
             <div class="download-copy">
-              <span class="eyebrow">07 · Install &amp; build</span>
+              <span class="eyebrow">06 · Install &amp; build</span>
               <h2 id="download-title">Take it for a spin.</h2>
               <p>
                 Polaris 0.4.6 ships as a per-user Windows installer built from this source. Linux
@@ -1082,7 +910,7 @@
       <section class="section faq-section" id="faq" aria-labelledby="faq-title">
         <div class="wrap faq-grid">
           <div class="faq-head" data-reveal>
-            <span class="eyebrow">08 · FAQ</span>
+            <span class="eyebrow">07 · FAQ</span>
             <h2 id="faq-title">The honest answers.</h2>
             <p>
               What Polaris does, what it deliberately does not do, and which parts are still
@@ -1123,20 +951,11 @@
               </p>
             </details>
             <details data-reveal>
-              <summary>How do shards work?</summary>
-              <p>
-                You start with 900 shards and earn 40 for every tracked hour of playtime. The
-                balance, owned items, and equipped badge and cape are stored in your local settings.
-                There is no checkout and no way to buy shards in this build.
-              </p>
-            </details>
-            <details data-reveal>
-              <summary>Will other players see my badge or cape in-game?</summary>
+              <summary>Do other players see a Polaris badge in-game?</summary>
               <p>
                 Polaris user badges ([P]) appear in-game for players running the bundled
-                PolarisConfig mod. Custom cape rendering for other players still needs a companion
-                relay; that part is roadmap, not a shipping claim. Cosmetics remain visible next to
-                your account inside Polaris.
+                PolarisConfig mod when both players opt in to presence sharing. Presence is off by
+                default and can be disabled at any time.
               </p>
             </details>
             <details data-reveal>
@@ -1207,7 +1026,6 @@
             <h3>Explore</h3>
             <a href="#performance">Performance</a>
             <a href="#features">Features</a>
-            <a href="#cosmetics">Cosmetics</a>
             <a href="#screenshots">Screenshots</a>
           </div>
           <div class="footer-col">

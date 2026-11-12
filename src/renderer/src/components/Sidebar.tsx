@@ -2,7 +2,6 @@ import { memo } from 'react'
 import { useApp, type Page } from '../context'
 import { preloadPage } from '../routes'
 import { Icon, PolarisMark, type IconName } from './Icons'
-import { CosmeticBadge } from './Cosmetics'
 import { SkinAvatar } from './SkinAvatar'
 
 const NAV: { id: Page; label: string; icon: IconName }[] = [
@@ -10,7 +9,6 @@ const NAV: { id: Page; label: string; icon: IconName }[] = [
   { id: 'instances', label: 'Instances', icon: 'layers' },
   { id: 'discover', label: 'Discover', icon: 'compass' },
   { id: 'performance', label: 'Performance', icon: 'gauge' },
-  { id: 'store', label: 'Cosmetics', icon: 'bag' },
   { id: 'friends', label: 'Friends', icon: 'user' },
   { id: 'chat', label: 'Chat', icon: 'message' },
   { id: 'settings', label: 'Settings', icon: 'settings' }
@@ -19,7 +17,7 @@ const NAV: { id: Page; label: string; icon: IconName }[] = [
 /**
  * The app context value is rebuilt on every App render (progress events, toasts,
  * launch state), so Sidebar re-renders far more often than navigation changes.
- * Memoizing this subtree keeps all eight rows and their SVG icons out of those
+ * Memoizing this subtree keeps all seven rows and their SVG icons out of those
  * renders; only a page or instance-count change re-renders it.
  */
 const SidebarNav = memo(function SidebarNav({
@@ -96,9 +94,8 @@ export function Sidebar(): JSX.Element {
       <button className="account-chip" onClick={openAccount}>
         <SkinAvatar skinUrl={active?.skinUrl} name={active?.name ?? '?'} uuid={active?.uuid} className="avatar" />
         <span className="account-copy">
-          <strong className="name-with-badge">
+          <strong>
             {active ? active.name : 'Add account'}
-            {active && <CosmeticBadge id={boot.settings.equippedBadge} size={15} />}
           </strong>
           <small>{active ? (active.type === 'microsoft' ? 'Microsoft' : 'Offline mode') : 'Required to play'}</small>
         </span>
