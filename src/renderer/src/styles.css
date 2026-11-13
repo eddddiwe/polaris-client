@@ -8134,6 +8134,214 @@ input[type='range']:focus-visible::-webkit-slider-thumb {
   }
 }
 
+/* ---------- public server proxies ---------- */
+
+.proxy-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.proxy-name-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.proxy-name-field input {
+  padding-right: 112px !important;
+}
+
+.proxy-name-field > span {
+  position: absolute;
+  right: 11px;
+  color: var(--dim);
+  font-size: 10.5px;
+  pointer-events: none;
+}
+
+.proxy-preview {
+  display: grid;
+  gap: 3px;
+  margin: 2px 0 12px;
+  padding: 11px 13px;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.proxy-preview strong {
+  color: color-mix(in srgb, var(--accent) 55%, white);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.proxy-preview > span:last-child {
+  color: var(--dim);
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.proxy-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent-2) 28%, var(--stroke));
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--accent-2) 8%, transparent);
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.proxy-notice svg {
+  flex: none;
+  margin-top: 1px;
+  color: color-mix(in srgb, var(--accent-2) 70%, white);
+}
+
+.proxy-submit {
+  width: 100%;
+}
+
+.proxy-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 168px;
+  padding: 28px 18px;
+  border: 1px dashed var(--stroke);
+  border-radius: 14px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.proxy-empty strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.proxy-empty span {
+  max-width: 340px;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.proxy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.proxy-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.018);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.proxy-row:hover {
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--stroke));
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.proxy-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: color-mix(in srgb, var(--accent) 62%, white);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.proxy-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.proxy-copy strong {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proxy-copy span {
+  display: block;
+  margin-top: 2px;
+  color: var(--dim);
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proxy-help {
+  margin-top: 18px;
+}
+
+.proxy-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.proxy-steps > div {
+  padding: 12px 13px;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.proxy-steps span {
+  display: block;
+  margin-bottom: 4px;
+  color: color-mix(in srgb, var(--accent) 60%, white);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+}
+
+.proxy-steps strong {
+  display: block;
+  font-size: 12px;
+}
+
+.proxy-steps p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+@media (max-width: 1080px) {
+  .proxy-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .proxy-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------- reduced motion ---------- */
 
 /*

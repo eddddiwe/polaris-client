@@ -7,6 +7,7 @@ type PageModule = { default: ComponentType }
 const LOADERS: Record<LazyPage, () => Promise<PageModule>> = {
   instances: () => import('./pages/Instances').then((m) => ({ default: m.InstancesPage })),
   instance: () => import('./pages/Instance').then((m) => ({ default: m.InstancePage })),
+  servers: () => import('./pages/Servers').then((m) => ({ default: m.ServersPage })),
   discover: () => import('./pages/Discover').then((m) => ({ default: m.DiscoverPage })),
   performance: () => import('./pages/Performance').then((m) => ({ default: m.PerformancePage })),
   settings: () => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })),

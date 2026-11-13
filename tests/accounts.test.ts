@@ -148,6 +148,68 @@ describe('AccountStore damaged file recovery', () => {
     }
   })
 
+  it('rotates the friend code when a stored secret is missing', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'polaris-accounts-'))
+    try {
+      const path = join(dir, 'accounts.json')
+      const account = microsoftAccount()
+      account.friendSecret = undefined
+      await writeFile(
+        path,
+        JSON.stringify({ activeId: account.id, accounts: [account] }),
+        'utf8'
+      )
+
+      const store = new AccountStore(path, new FakeCipher())
+      await store.load()
+      const loaded = store.stored('microsoft:abc')
+
+      expect(loaded?.friendCode).not.toBe('POLARIS-TEST-CODE')
+      expect(loaded?.friendCode).toMatch(/^POLARIS-/)
+      expect(loaded?.friendSecret).toBeTruthy()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('preserves an undecryptable friend secret for a later load', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'polaris-accounts-'))
+    try {
+      const path = join(dir, 'accounts.json')
+      const account = microsoftAccount()
+      const ciphertext = `enc:v1:${Buffer.from('friend-secret').toString('base64')}`
+      account.friendSecret = ciphertext
+      await writeFile(
+        path,
+        JSON.stringify({ activeId: account.id, accounts: [account] }),
+        'utf8'
+      )
+
+      const store = new AccountStore(path, {
+        encrypt: async (value) => `enc:v1:${Buffer.from(value).toString('base64')}`,
+        decrypt: async () => ''
+      })
+      await store.load()
+      const loaded = store.stored('microsoft:abc')
+
+      // A keychain failure must not rotate the code or delete the only copy of
+      // the encrypted secret.
+      expect(loaded?.friendCode).toBe('POLARIS-TEST-CODE')
+      expect(loaded?.friendSecret).toBeUndefined()
+      const raw = JSON.parse(await readFile(path, 'utf8'))
+      expect(raw.accounts[0].friendCode).toBe('POLARIS-TEST-CODE')
+      expect(raw.accounts[0].friendSecret).toBe(ciphertext)
+
+      // A later start with a working keychain recovers the same pair.
+      const recovered = new AccountStore(path, new FakeCipher())
+      await recovered.load()
+      expect(recovered.stored('microsoft:abc')?.friendCode).toBe('POLARIS-TEST-CODE')
+      expect(recovered.stored('microsoft:abc')?.friendSecret).toBe('friend-secret')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('skips a partially written entry but keeps the valid accounts', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'polaris-accounts-'))
     try {

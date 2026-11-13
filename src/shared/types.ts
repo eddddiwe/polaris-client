@@ -411,6 +411,27 @@ export interface AccountSnapshot {
   activeAccountId: string | null
 }
 
+/** A public `name.embermc.site` Minecraft Java proxy owned by an account. */
+export interface ProxyRoute {
+  name: string
+  address: string
+  host: string
+  port: number
+  createdAt: number
+}
+
+export interface CreateProxyInput {
+  name: string
+  host: string
+  port: number
+}
+
+export interface ProxyList {
+  routes: ProxyRoute[]
+  /** False until the Worker has a relay secret and the public relay is ready. */
+  relayReady: boolean
+}
+
 export interface PerfScanResult {
   hardware: HardwareInfo
   java: JavaInfo[]

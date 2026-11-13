@@ -7,6 +7,7 @@ import type {
   FriendSnapshot,
   CreateFromPackInput,
   CreateInstanceInput,
+  CreateProxyInput,
   DeviceCodeInfo,
   GameUiApplyResult,
   GameUiOptions,
@@ -36,6 +37,8 @@ import type {
   PerfProfileId,
   PerfScanResult,
   ProgressEvent,
+  ProxyList,
+  ProxyRoute,
   Settings,
   UpdateInfo,
   VersionSummary
@@ -132,6 +135,10 @@ export interface PolarisAPI {
   checkForUpdates(): Promise<UpdateInfo>
   installUpdate(): Promise<InstallUpdateResult>
   importMrpack(): Promise<InstanceSummary>
+
+  proxiesList(): Promise<ProxyList>
+  proxiesCreate(input: CreateProxyInput): Promise<ProxyRoute>
+  proxiesRemove(name: string): Promise<void>
 
   onProgress(cb: (event: ProgressEvent) => void): () => void
   onLaunchState(cb: (state: LaunchState) => void): () => void

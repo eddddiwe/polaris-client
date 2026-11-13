@@ -222,6 +222,79 @@ the app.
   GitHub Release for `v*` tags. The Windows installer is built on Windows; the Linux AppImage is
   built on Ubuntu.
 
+## Public server proxies
+
+The Servers tab lets a signed-in Microsoft account claim a
+`name.embermc.site` address for a Minecraft Java server. The launcher never
+opens a listening socket and Cloudflare Workers cannot accept raw TCP, so the
+traffic path is:
+
+```text
+Minecraft client
+  -> name.embermc.site (Cloudflare DNS, DNS-only)
+  -> VPS relay :25565 (mc-router)
+  -> resolved backend IP:port
+```
+
+The authoritative pieces:
+
+| Piece | Responsibility |
+| --- | --- |
+| `src/shared/proxy.ts` | Shared name/host/port validation and reserved names |
+| `src/core/proxies.ts` | Authenticated Worker client; verifies the Minecraft profile once per process |
+| `src/main/ipc.ts` | Requires the active Microsoft account and registers it first |
+| `website/api/worker.js` | Owns routes in the `ProxyRegistry` Durable Object, enforces ownership/limits, exposes the relay feed |
+| `website/relay/sync.mjs` | Polls the relay feed and updates mc-router's authenticated REST API |
+| `website/relay/lib.mjs` | Resolves targets, rejects private/reserved/self addresses, pins literals |
+
+Proxy ownership is bound to a Minecraft UUID that the Worker verifies against
+Mojang's profile endpoint, not to a self-registered friend code. The launcher
+sends its current Minecraft access token once per process to
+`POST /v1/proxies/verify`; the Worker stores only the verified UUID. The
+`ProxyRegistry` Durable Object serializes claims, deletes, per-owner limits and
+the global 2,000-route cap, so two accounts cannot claim the same name and a
+failed index write cannot orphan a route. The relay feed requires the Worker
+secret `RELAY_SECRET` and returns only `name`, `address`, `host`, `port` and
+`createdAt`; it never returns the account code.
+
+The relay writes a `relay:heartbeat` key after it successfully reads the feed
+and updates mc-router. `GET /v1/proxies` reports `relayReady` only while that
+heartbeat is fresh, and `POST /v1/proxies` refuses new routes when it is not.
+This keeps the launcher from handing out addresses while the relay is down.
+
+Limits and abuse controls:
+
+- Five routes per verified Minecraft account, one owner per name, and a global
+  2,000-route cap enforced atomically by the registry.
+- Names are 3–24 lowercase alphanumeric/hyphen labels, with reserved names,
+  punycode and consecutive hyphens rejected.
+- Targets must be public IPv4 literals or DNS hostnames. Ports below 1024 and
+  common non-Minecraft service ports are rejected. IPv6 literals and Bedrock
+  UDP are not accepted as targets.
+- The relay resolves each hostname, drops loopback/RFC 1918/link-local/CGNAT/
+  multicast/documentation/NAT64/ULA results, and registers the resulting
+  literal address with mc-router. This prevents DNS rebinding and a second
+  resolution at connect time.
+- mc-router reads the Minecraft handshake, then pipes the raw TCP stream. It
+  is not a protocol-aware tunnel or a content filter; the security boundary is
+  the verified account, the target validation and the relay's public egress.
+  It limits new connection rate, and the VPS firewall should allow only SSH and
+  TCP 25565. Its management API is bound to the private Compose network and
+  protected by `POLARIS_ROUTER_KEY`.
+- Backends see the relay VPS as the source IP. Enabling mc-router's global
+  PROXY protocol switch forwards the real address, but every backend must
+  support the header. Target SRV records are not followed; the owner must enter
+  the actual host and port.
+- Deleting a route removes it from the next relay sync, usually within 30
+  seconds. If the Worker or router is unreachable, the relay keeps its current
+  routes and retries; a deleted route stays live until connectivity returns,
+  so the relay process should be monitored.
+
+The wildcard `*.embermc.site` A record must be **DNS-only**. Cloudflare's
+orange-cloud proxy only forwards HTTP(S) ports; arbitrary Minecraft TCP needs
+Spectrum (paid) or the relay VPS. See `website/relay/README.md` for the
+deployment, secret rotation and verification steps.
+
 ## Showcase site
 
 `site/` is a standalone static HTML/CSS/JavaScript site with no external fonts or libraries by

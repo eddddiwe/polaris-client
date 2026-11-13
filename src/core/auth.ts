@@ -165,14 +165,25 @@ export class AuthService {
     if (!profileResponse.ok) throw new Error(`Minecraft profile request failed (${profileResponse.status})`)
     const profile = (await profileResponse.json()) as MinecraftProfile
 
+    // A token refresh or a repeat sign-in must not rotate the API identity.
+    // Otherwise the account loses its friends and any proxy routes owned by
+    // the old friend code even though it is the same Minecraft account.
+    // Preserve the pair only when both halves are present: a code paired with
+    // a new secret can never authenticate against the Worker's pinned hash.
+    const existing = this.store.stored(`ms:${profile.id}`)
+    const recoverable = existing ? this.store.hasRecoverableSecret(existing.id) : false
+    const keepPair = Boolean(
+      existing?.friendCode && (existing?.friendSecret || recoverable)
+    )
+
     return {
       id: `ms:${profile.id}`,
       type: 'microsoft',
       name: profile.name,
       uuid: formatUuid(profile.id),
       skinUrl: profile.skins?.[0]?.url,
-      friendCode: generateFriendCode(),
-      friendSecret: generateFriendSecret(),
+      friendCode: keepPair ? (existing?.friendCode as string) : generateFriendCode(),
+      friendSecret: keepPair ? existing?.friendSecret : generateFriendSecret(),
       accessToken: mc.access_token,
       refreshToken,
       expiresAt: Date.now() + (mc.expires_in ?? 86_400) * 1000,
@@ -205,6 +216,10 @@ export class AuthService {
       token.refresh_token ?? account.refreshToken,
       token.expires_in
     )
+    const keepPair = Boolean(
+      account.friendCode &&
+        (account.friendSecret || this.store.hasRecoverableSecret(account.id))
+    )
     const updated = await this.store.update(account.id, {
       accessToken: refreshed.accessToken,
       refreshToken: refreshed.refreshToken,
@@ -212,8 +227,9 @@ export class AuthService {
       name: refreshed.name,
       uuid: refreshed.uuid,
       skinUrl: refreshed.skinUrl,
-      friendCode: account.friendCode ?? refreshed.friendCode ?? generateFriendCode(),
-      friendSecret: account.friendSecret ?? refreshed.friendSecret ?? generateFriendSecret(),
+      // Reuse or rotate both halves together, never one of each.
+      friendCode: keepPair ? account.friendCode : refreshed.friendCode,
+      friendSecret: keepPair ? account.friendSecret : refreshed.friendSecret,
       xuid: refreshed.xuid
     })
     return updated ?? refreshed

@@ -160,7 +160,7 @@ export function SettingsPage(): JSX.Element {
   const removeAccount = async (id: string, name: string): Promise<void> => {
     const confirmed = await confirm({
       title: 'Sign out?',
-      message: `${name} will be removed from this launcher. Cached Minecraft data stays on disk.`,
+      message: `${name} will be removed from this launcher. Cached Minecraft data stays on disk. Polaris will also try to delete this account's public proxy addresses.`,
       confirmLabel: 'Sign out'
     })
     if (!confirmed) return

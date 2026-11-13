@@ -14,11 +14,23 @@ binding = "FRIENDS"
 id = "776f1750bce1429ab0da871efcc3c42f"
 preview_id = "preview_776f1750bce1429ab0da871efcc3c42f"
 
+
+
 # One live inbox per account. Chat history lives in KV.
 [[durable_objects.bindings]]
 name = "CHAT"
 class_name = "ChatInbox"
 
+# Serialized public proxy registry: atomic name claims and one consistent
+# snapshot for the relay. See ProxyRegistry in worker.js.
+[[durable_objects.bindings]]
+name = "PROXY_REGISTRY"
+class_name = "ProxyRegistry"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ChatInbox"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["ProxyRegistry"]

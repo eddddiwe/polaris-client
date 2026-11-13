@@ -31,6 +31,7 @@ function createPageComponents() {
   return {
     instances: lazy(() => loadPage('instances')),
     instance: lazy(() => loadPage('instance')),
+    servers: lazy(() => loadPage('servers')),
     discover: lazy(() => loadPage('discover')),
     performance: lazy(() => loadPage('performance')),
     settings: lazy(() => loadPage('settings')),
@@ -443,6 +444,7 @@ export default function App(): JSX.Element {
   const {
     instances: InstancesPage,
     instance: InstancePage,
+    servers: ServersPage,
     discover: DiscoverPage,
     performance: PerformancePage,
     settings: SettingsPage,
@@ -507,6 +509,7 @@ export default function App(): JSX.Element {
               {page === 'home' && <HomePage />}
               {page === 'instances' && <Suspense fallback={<div className="page-loading">Loading...</div>}><InstancesPage /></Suspense>}
               {page === 'instance' && <Suspense fallback={<div className="page-loading">Loading...</div>}><InstancePage /></Suspense>}
+              {page === 'servers' && <Suspense fallback={<div className="page-loading">Loading...</div>}><ServersPage key={boot.activeAccountId ?? 'none'} /></Suspense>}
               {page === 'discover' && <Suspense fallback={<div className="page-loading">Loading...</div>}><DiscoverPage /></Suspense>}
               {page === 'performance' && <Suspense fallback={<div className="page-loading">Loading...</div>}><PerformancePage /></Suspense>}
               {page === 'settings' && <Suspense fallback={<div className="page-loading">Loading...</div>}><SettingsPage /></Suspense>}

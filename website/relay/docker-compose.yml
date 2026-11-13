@@ -1,0 +1,49 @@
+services:
+  router:
+    image: itzg/mc-router:1.56.1
+    container_name: polaris-router
+    restart: unless-stopped
+    ports:
+      - "25565:25565/tcp"
+    environment:
+      # The API is only reachable on the private Compose network. Never publish
+      # port 8080 to the internet.
+      API_BINDING: 0.0.0.0:8080
+      API_KEY: ${POLARIS_ROUTER_KEY:?set POLARIS_ROUTER_KEY in .env}
+      # The default is one connection per second globally, which drops players
+      # joining at the same time. 25/s is still a useful abuse ceiling.
+      CONNECTION_RATE_LIMIT: "25"
+      # Keep player IPs out of routine logs; set to info while debugging.
+      LOG_LEVEL: warn
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  routes:
+    image: node:22-alpine
+    container_name: polaris-routes
+    restart: unless-stopped
+    init: true
+    depends_on:
+      - router
+    environment:
+      POLARIS_API: https://polaris-api.joykelows17.workers.dev
+      POLARIS_RELAY_SECRET: ${POLARIS_RELAY_SECRET:?set POLARIS_RELAY_SECRET in .env}
+      POLARIS_ROUTER_URL: http://router:8080
+      POLARIS_ROUTER_KEY: ${POLARIS_ROUTER_KEY:?set POLARIS_ROUTER_KEY in .env}
+      POLARIS_RELAY_PUBLIC_IPS: ${POLARIS_RELAY_PUBLIC_IPS:?set POLARIS_RELAY_PUBLIC_IPS in .env}
+      POLARIS_RELAY_ENABLE_IPV6: ${POLARIS_RELAY_ENABLE_IPV6:-false}
+      SYNC_INTERVAL_MS: "15000"
+    volumes:
+      - ./sync.mjs:/app/sync.mjs:ro
+      - ./lib.mjs:/app/lib.mjs:ro
+    command: ["node", "/app/sync.mjs"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

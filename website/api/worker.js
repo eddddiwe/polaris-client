@@ -19,6 +19,10 @@
 //   POST /v1/friends/respond          (authenticated)
 //   POST /v1/friends/remove-mutual    (authenticated)
 //   GET  /v1/friends/requests         (authenticated)
+//   GET  /v1/proxies                  (authenticated; caller's routes)
+//   POST /v1/proxies                  (authenticated; claim name.embermc.site)
+//   DELETE /v1/proxies/{name}         (authenticated; caller's route only)
+//   GET  /v1/proxies/relay            (relay secret; validated route snapshot)
 
 const REPO = 'eddddiwe/polaris-client'
 // Matches the launcher's 32-symbol alphabet (no I, O, 0 or 1).
@@ -56,6 +60,55 @@ const MAX_FEEDBACK_URL_CHARS = 6500
 // A 2,000-character Unicode message plus the Turnstile token can exceed the
 // normal 4 KiB JSON cap, so the feedback endpoint gets a larger bounded read.
 const MAX_FEEDBACK_BODY_BYTES = 12 * 1024
+
+// ---------- Public Minecraft proxies ----------
+const PROXY_DOMAIN = 'embermc.site'
+const PROXY_MAX_ROUTES = 5
+const MAX_TOTAL_ROUTES = 2000
+const RELAY_HEARTBEAT_TTL_SECONDS = 120
+const RELAY_HEARTBEAT_FRESH_MS = 90_000
+const PROXY_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{1,22}[a-z0-9])$/
+const PROXY_HOSTNAME_RE =
+  /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+const PROXY_IPV4_RE =
+  /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/
+const PROXY_BLOCKED_SUFFIXES = [
+  '.local',
+  '.localhost',
+  '.internal',
+  '.lan',
+  '.home.arpa',
+  '.arpa',
+  '.test',
+  '.invalid',
+  '.example',
+  '.onion',
+  `.${PROXY_DOMAIN}`
+]
+// Keep in sync with src/shared/proxy.ts. The Worker is the authority; the
+// launcher copy only makes the form fail before a round trip.
+const PROXY_RESERVED_NAMES = new Set([
+  'abuse', 'account', 'accounts', 'admin', 'administrator', 'api', 'app', 'apps',
+  'assets', 'auth', 'backup', 'backups', 'beta', 'billing', 'blog', 'cdn',
+  'cloud', 'community', 'dashboard', 'database', 'db', 'demo', 'dev', 'discord',
+  'dns', 'docs', 'download', 'downloads', 'email', 'ember', 'embermc',
+  'feedback', 'files', 'forum', 'ftp', 'gateway', 'git', 'grafana', 'help',
+  'host', 'hosting', 'imap', 'legal', 'link', 'links', 'live', 'login', 'mail',
+  'mc', 'media', 'metrics', 'minecraft', 'mobile', 'monitoring', 'mongo',
+  'mysql', 'news', 'ns', 'ns1', 'ns2', 'panel', 'pay', 'payments', 'play',
+  'polaris', 'pop', 'postgres', 'postmaster', 'privacy', 'prometheus', 'proxy',
+  'proxies', 'redis', 'relay', 'report', 'reports', 'root', 'router',
+  'security', 'server', 'servers', 'sftp', 'shop', 'smtp', 'ssh', 'staging',
+  'static', 'status', 'store', 'stream', 'streams', 'support', 'teamspeak',
+  'terms', 'test', 'tos', 'ts', 'ts3', 'vpn', 'vps', 'web', 'webmail',
+  'webmaster', 'wiki', 'www'
+])
+const PROXY_BLOCKED_PORTS = new Set([
+  22, 23, 25, 53, 80, 110, 143, 443, 465, 587, 993, 995, 1080, 2049, 2375,
+  2376, 3306, 3389, 5432, 5900, 6379, 6443, 8080, 8443, 9200, 9300, 11211,
+  25575, 27017, 27018
+])
+
 
 /** Per-isolate fixed-window limiter. Cloudflare's edge also rate-limits abuse. */
 const buckets = new Map()
@@ -118,6 +171,122 @@ function normalizeCode(value) {
   const code = String(value || '').trim().toUpperCase()
   return FRIEND_CODE_RE.test(code) ? code : ''
 }
+
+/** A relay secret must be long enough to resist offline guessing. */
+function relaySecret(env) {
+  const secret = String(env.RELAY_SECRET || '').trim()
+  return secret.length >= 32 ? secret : ''
+}
+
+/**
+ * Compare the relay bearer secret without leaking length or content timing.
+ * `RELAY_SECRET` is a Worker secret, never an account credential.
+ */
+async function isRelayRequest(request, env) {
+  const expected = relaySecret(env)
+  if (!expected) return false
+  const header = String(request.headers.get('Authorization') || '')
+  const provided = header.startsWith('Bearer ') ? header.slice(7).trim() : ''
+  if (!provided || provided.length > 256) return false
+  const [providedHash, expectedHash] = await Promise.all([
+    sha256Hex(provided),
+    sha256Hex(expected)
+  ])
+  return sameHex(providedHash, expectedHash)
+}
+
+/**
+ * "Ready" means the relay has synchronised recently, not merely that a secret
+ * exists. A dead relay must not accept new addresses that cannot connect.
+ */
+async function relayReady(kv, env) {
+  if (!relaySecret(env)) return false
+  const raw = await kv.get('relay:heartbeat')
+  if (!raw) return false
+  try {
+    const data = JSON.parse(raw)
+    return Date.now() - Number(data?.at || 0) < RELAY_HEARTBEAT_FRESH_MS
+  } catch {
+    return false
+  }
+}
+
+function normalizeProxyName(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(new RegExp(`\\.${PROXY_DOMAIN.replace(/\./g, '\\.')}\\.?$`), '')
+    .replace(/\.$/, '')
+}
+
+function normalizeProxyHost(value) {
+  return String(value || '').trim().toLowerCase().replace(/\.$/, '')
+}
+
+function isPublicIpv4(value) {
+  if (!PROXY_IPV4_RE.test(value)) return false
+  const [a, b, c] = value.split('.').map(Number)
+  if (a === 0 || a === 10 || a === 127) return false
+  if (a === 169 && b === 254) return false
+  if (a === 172 && b >= 16 && b <= 31) return false
+  if (a === 192 && b === 168) return false
+  if (a === 100 && b >= 64 && b <= 127) return false
+  if (a === 198 && (b === 18 || b === 19)) return false
+  if (a === 192 && b === 0 && c === 0) return false
+  if (a === 192 && b === 0 && c === 2) return false
+  if (a === 198 && b === 51 && c === 100) return false
+  if (a === 203 && b === 0 && c === 113) return false
+  if (a >= 224) return false
+  return true
+}
+
+/** Syntactic and routing safety, without the evolving reserved-name policy. */
+function proxyRouteError(name, host, port) {
+  if (!PROXY_NAME_RE.test(name)) return 'Invalid proxy name.'
+  if (name.includes('--') || name.startsWith('xn--')) return 'Invalid proxy name.'
+  if (!host) return 'Enter the server IP or hostname.'
+  if (host.length > 253) return 'That hostname is too long.'
+  if (host.includes('/') || host.includes(':') || /\s/.test(host)) {
+    return 'Enter only the hostname or IPv4 address, without a port, path or protocol.'
+  }
+  if (host === 'localhost') return 'localhost cannot be used as a proxy target.'
+  if (PROXY_BLOCKED_SUFFIXES.some((suffix) => host === suffix.slice(1) || host.endsWith(suffix))) {
+    return 'That hostname points at a private or reserved network.'
+  }
+  if (PROXY_IPV4_RE.test(host)) {
+    if (!isPublicIpv4(host)) return 'Private, reserved and link-local IP addresses cannot be used.'
+  } else if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+    return 'Enter a valid IPv4 address.'
+  } else if (!PROXY_HOSTNAME_RE.test(host)) {
+    return 'Enter a valid hostname or IPv4 address.'
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return 'Port must be a whole number between 1 and 65535.'
+  }
+  if (port < 1024) return 'Use a port above 1023.'
+  if (PROXY_BLOCKED_PORTS.has(port)) return 'That port is reserved for other services.'
+  return ''
+}
+
+/** Empty string when a new claim is valid, otherwise a user-facing reason. */
+function proxyTargetError(name, host, port) {
+  const invalid = proxyRouteError(name, host, port)
+  if (invalid) return invalid
+  if (PROXY_RESERVED_NAMES.has(name)) return 'That name is reserved.'
+  return ''
+}
+
+function publicProxy(record) {
+  return {
+    name: record.name,
+    address: `${record.name}.${PROXY_DOMAIN}`,
+    host: record.host,
+    port: record.port,
+    createdAt: record.createdAt
+  }
+}
+
+
 
 // Bidi and zero-width controls can visually reorder text ("trojan source")
 // and have no place in a chat message or display name.
@@ -332,6 +501,11 @@ function chatRoom(a, b) {
 function chatInbox(env, code) {
   if (!env.CHAT) return null
   return env.CHAT.get(env.CHAT.idFromName(code))
+}
+
+function proxyRegistry(env) {
+  if (!env.PROXY_REGISTRY) return null
+  return env.PROXY_REGISTRY.get(env.PROXY_REGISTRY.idFromName('global'))
 }
 
 async function pushChat(env, code, payload) {
@@ -616,6 +790,32 @@ export default {
       const kv = env.FRIENDS
       if (!kv) return fail(500, 'Service is not configured')
 
+      // The relay runs outside Cloudflare and authenticates with a single
+      // server-side secret, never an account credential. It receives only the
+      // public route fields needed to build mc-router mappings.
+      if (path === '/v1/proxies/relay' && request.method === 'GET') {
+        limitOrThrow(request, 'proxy-relay', 120, 60_000)
+        if (!relaySecret(env)) return fail(503, 'Relay is not configured')
+        if (!(await isRelayRequest(request, env))) return fail(401, 'Authentication required')
+        const registry = proxyRegistry(env)
+        if (!registry) return fail(503, 'Proxy service is not configured')
+        const snapshot = await registry.fetch('https://proxy.internal/snapshot')
+        if (!snapshot.ok) return fail(502, 'Proxy registry is unavailable')
+        const body = await snapshot.json()
+        if (!Array.isArray(body.routes)) return fail(502, 'Proxy registry is unavailable')
+        return json({ routes: body.routes })
+      }
+
+      if (path === '/v1/proxies/heartbeat' && request.method === 'POST') {
+        limitOrThrow(request, 'proxy-heartbeat', 120, 60_000)
+        if (!relaySecret(env)) return fail(503, 'Relay is not configured')
+        if (!(await isRelayRequest(request, env))) return fail(401, 'Authentication required')
+        await kv.put('relay:heartbeat', JSON.stringify({ at: Date.now() }), {
+          expirationTtl: RELAY_HEARTBEAT_TTL_SECONDS
+        })
+        return json({ ok: true })
+      }
+
       // WebSocket handoff uses a short-lived ticket that is deleted on first
       // read, so the account secret never appears in a URL or handshake.
       if (path === '/v1/chat/ws' && request.method === 'GET') {
@@ -780,7 +980,11 @@ export default {
             name,
             uuid: uuid || normalizeUuid(existing?.uuid) || undefined,
             secretHash,
-            createdAt: Number(existing?.createdAt) || Date.now()
+            createdAt: Number(existing?.createdAt) || Date.now(),
+            // A re-registration must not silently drop the verified proxy
+            // identity and orphan routes the account still owns.
+            proxyUuid: normalizeUuid(existing?.proxyUuid) || undefined,
+            proxyVerifiedAt: Number(existing?.proxyVerifiedAt) || undefined
           })
         )
         const ip = clientIp(request)
@@ -864,8 +1068,123 @@ export default {
       const isChatRoute = path.startsWith('/v1/chat/')
       // Bound unauthenticated churn before the token lookup hits KV.
       if (isChatRoute) limitOrThrow(request, 'chat-auth', 120, 60_000)
+      if (path === '/v1/proxies' || path.startsWith('/v1/proxies/')) {
+        limitOrThrow(request, 'proxy-auth', 120, 60_000)
+      }
       const auth = isChatRoute ? await authenticateChat(kv, request) : await authenticate(kv, request)
       if (!auth) return fail(401, 'Authentication required')
+
+      // ---------- Public Minecraft proxies ----------
+      const proxyOwnerUuid = normalizeUuid(auth.info?.proxyUuid)
+
+      // A self-registered friend code is not enough: proxy ownership is bound
+      // to a live Minecraft profile that this Worker verified with Mojang.
+      if (path === '/v1/proxies/verify' && request.method === 'POST') {
+        limitOrThrow(request, 'proxy-verify', 10, 60_000)
+        const body = await readJson(request)
+        const token = typeof body.token === 'string' ? body.token.trim() : ''
+        if (!token || token.length > 4096) return fail(400, 'Invalid Minecraft token')
+        let profile
+        try {
+          const response = await fetch('https://api.minecraftservices.com/minecraft/profile', {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(8000)
+          })
+          if (response.status === 401 || response.status === 403) {
+            return fail(401, 'Minecraft session is not valid. Sign in again.')
+          }
+          if (response.status === 404) {
+            return fail(403, 'This Microsoft account does not own Minecraft: Java Edition.')
+          }
+          if (!response.ok) {
+            return fail(503, 'Minecraft verification is unavailable. Try again.')
+          }
+          profile = await response.json()
+        } catch {
+          return fail(503, 'Minecraft verification is unavailable. Try again.')
+        }
+        const uuid = normalizeUuid(profile?.id)
+        if (!uuid) return fail(502, 'Minecraft verification returned an invalid profile.')
+        if (proxyOwnerUuid && proxyOwnerUuid !== uuid) {
+          return fail(409, 'This Polaris account is already linked to a different Minecraft account.')
+        }
+        await kv.put(
+          `friend:${auth.code}`,
+          JSON.stringify({
+            ...(auth.info || {}),
+            proxyUuid: uuid,
+            proxyVerifiedAt: Date.now()
+          })
+        )
+        return json({ verified: true, uuid })
+      }
+
+      const isProxyRoute = path === '/v1/proxies' || path.startsWith('/v1/proxies/')
+      if (isProxyRoute && !proxyOwnerUuid) {
+        return fail(403, 'Verify your Minecraft account before creating proxy addresses.')
+      }
+
+      if (path === '/v1/proxies' && request.method === 'GET') {
+        limitOrThrow(request, 'proxy-list', 120, 60_000)
+        const registry = proxyRegistry(env)
+        if (!registry) return fail(503, 'Proxy service is not configured')
+        const response = await registry.fetch(
+          `https://proxy.internal/list?ownerUuid=${encodeURIComponent(proxyOwnerUuid)}`
+        )
+        if (!response.ok) return fail(502, 'Proxy registry is unavailable')
+        const result = await response.json()
+        return json({
+          routes: Array.isArray(result.routes) ? result.routes : [],
+          relayReady: await relayReady(kv, env)
+        })
+      }
+
+      if (path === '/v1/proxies' && request.method === 'POST') {
+        limitOrThrow(request, 'proxy-create', 20, 60 * 60 * 1000)
+        // Do not hand out an address that cannot route yet. A configured
+        // secret is not enough: the relay must have sent a fresh heartbeat.
+        if (!(await relayReady(kv, env))) {
+          return fail(503, 'The relay is not online yet.')
+        }
+        const body = await readJson(request)
+        const name = normalizeProxyName(body.name)
+        const host = normalizeProxyHost(body.host)
+        const port = Number(body.port)
+        const invalid = proxyTargetError(name, host, port)
+        if (invalid) return fail(400, invalid)
+        const registry = proxyRegistry(env)
+        if (!registry) return fail(503, 'Proxy service is not configured')
+        const response = await registry.fetch('https://proxy.internal/claim', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name,
+            host,
+            port,
+            ownerUuid: proxyOwnerUuid
+          })
+        })
+        const result = await response.json()
+        if (!response.ok) return fail(response.status, result?.error || 'Could not create proxy.')
+        return json({ route: result.route }, 201)
+      }
+
+      const proxyDelete = path.match(/^\/v1\/proxies\/([a-z0-9-]{1,24})$/)
+      if (proxyDelete && request.method === 'DELETE') {
+        limitOrThrow(request, 'proxy-delete', 30, 60_000)
+        const name = normalizeProxyName(proxyDelete[1])
+        if (!PROXY_NAME_RE.test(name)) return fail(400, 'Invalid proxy name')
+        const registry = proxyRegistry(env)
+        if (!registry) return fail(503, 'Proxy service is not configured')
+        const response = await registry.fetch('https://proxy.internal/remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, ownerUuid: proxyOwnerUuid })
+        })
+        const result = await response.json()
+        if (!response.ok) return fail(response.status, result?.error || 'Could not delete proxy.')
+        return json({ ok: true })
+      }
 
       if (path === '/v1/chat/friends' && request.method === 'GET') {
         limitOrThrow(request, 'chat-friends', 60, 60_000)
@@ -1133,6 +1452,149 @@ export default {
       console.error('Polaris API error', error)
       return fail(500, 'Internal server error')
     }
+  }
+}
+
+/**
+ * Single serialized registry for every public proxy route.
+ *
+ * KV cannot provide compare-and-swap, so check-then-put there allowed two
+ * accounts to claim the same name and could orphan routes. A Durable Object
+ * processes one transaction at a time, making name claims, owner limits and
+ * deletes atomic. It also gives the relay one consistent snapshot.
+ */
+export class ProxyRegistry {
+  constructor(state) {
+    this.state = state
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url)
+    if (url.pathname === '/claim' && request.method === 'POST') return await this.claim(request)
+    if (url.pathname === '/list' && request.method === 'GET') return await this.list(url)
+    if (url.pathname === '/remove' && request.method === 'POST') return await this.remove(request)
+    if (url.pathname === '/snapshot' && request.method === 'GET') return await this.snapshot()
+    return new Response('Not found', { status: 404 })
+  }
+
+  async claim(request) {
+    let body
+    try {
+      body = await request.json()
+    } catch {
+      return fail(400, 'Invalid request')
+    }
+    const name = normalizeProxyName(body?.name)
+    const host = normalizeProxyHost(body?.host)
+    const port = Number(body?.port)
+    const ownerUuid = normalizeUuid(body?.ownerUuid)
+    const invalid = proxyTargetError(name, host, port)
+    if (!ownerUuid) return fail(400, 'Invalid owner')
+    if (invalid) return fail(400, invalid)
+
+    const result = await this.state.storage.transaction(async (txn) => {
+      if (await txn.get(`route:${name}`)) {
+        return { status: 409, error: 'That name is already taken.' }
+      }
+
+      let count = Number(await txn.get('meta:count')) || 0
+      if (count >= MAX_TOTAL_ROUTES) {
+        // Recompute once so a manually deleted record cannot wedge the relay
+        // at capacity forever.
+        const all = await txn.list({ prefix: 'route:' })
+        count = all.size
+        if (count >= MAX_TOTAL_ROUTES) {
+          return { status: 503, error: 'The proxy relay is at capacity. Try again later.' }
+        }
+        await txn.put('meta:count', count)
+      }
+
+      const ownedRaw = await txn.get(`owner:${ownerUuid}`)
+      const owned = Array.isArray(ownedRaw) ? ownedRaw : []
+      const records = owned.length ? await txn.get(owned.map((entry) => `route:${entry}`)) : new Map()
+      const live = owned.filter((entry) => {
+        const record = records.get(`route:${entry}`)
+        return record && record.ownerUuid === ownerUuid
+      })
+      if (live.length >= PROXY_MAX_ROUTES) {
+        return { status: 409, error: `You can create up to ${PROXY_MAX_ROUTES} proxies.` }
+      }
+
+      const record = { name, host, port, ownerUuid, createdAt: Date.now() }
+      await txn.put(`route:${name}`, record)
+      await txn.put(`owner:${ownerUuid}`, [...live, name])
+      await txn.put('meta:count', count + 1)
+      return { status: 201, route: publicProxy(record) }
+    })
+
+    if (result.error) return fail(result.status, result.error)
+    return json({ route: result.route }, 201)
+  }
+
+  async list(url) {
+    const ownerUuid = normalizeUuid(url.searchParams.get('ownerUuid'))
+    if (!ownerUuid) return fail(400, 'ownerUuid is required')
+    const routes = await this.state.storage.transaction(async (txn) => {
+      const ownedRaw = await txn.get(`owner:${ownerUuid}`)
+      const owned = Array.isArray(ownedRaw) ? ownedRaw : []
+      const records = owned.length ? await txn.get(owned.map((entry) => `route:${entry}`)) : new Map()
+      const result = []
+      const live = []
+      for (const entry of owned) {
+        const record = records.get(`route:${entry}`)
+        if (!record || record.ownerUuid !== ownerUuid) continue
+        live.push(entry)
+        result.push(publicProxy(record))
+      }
+      if (live.length !== owned.length) await txn.put(`owner:${ownerUuid}`, live)
+      return result
+    })
+    routes.sort((a, b) => a.name.localeCompare(b.name))
+    return json({ routes })
+  }
+
+  async remove(request) {
+    let body
+    try {
+      body = await request.json()
+    } catch {
+      return fail(400, 'Invalid request')
+    }
+    const name = normalizeProxyName(body?.name)
+    const ownerUuid = normalizeUuid(body?.ownerUuid)
+    if (!name || !ownerUuid) return fail(400, 'Invalid request')
+
+    const result = await this.state.storage.transaction(async (txn) => {
+      const record = await txn.get(`route:${name}`)
+      // A non-owner gets the same answer as a missing route, so names cannot
+      // be enumerated through the delete endpoint.
+      if (!record || record.ownerUuid !== ownerUuid) {
+        return { status: 404, error: 'No proxy with that name.' }
+      }
+      await txn.delete(`route:${name}`)
+      const ownedRaw = await txn.get(`owner:${ownerUuid}`)
+      const owned = Array.isArray(ownedRaw) ? ownedRaw.filter((entry) => entry !== name) : []
+      await txn.put(`owner:${ownerUuid}`, owned)
+      const count = Number(await txn.get('meta:count')) || 0
+      await txn.put('meta:count', Math.max(0, count - 1))
+      return { status: 200 }
+    })
+
+    if (result.error) return fail(result.status, result.error)
+    return json({ ok: true })
+  }
+
+  async snapshot() {
+    const all = await this.state.storage.list({ prefix: 'route:' })
+    const routes = []
+    for (const record of all.values()) {
+      // Reserved names are a claim-time policy; an existing route must keep
+      // working when that list grows unless its target became unsafe.
+      if (!record || proxyRouteError(record.name, record.host, record.port)) continue
+      routes.push(publicProxy(record))
+    }
+    routes.sort((a, b) => a.name.localeCompare(b.name))
+    return json({ routes })
   }
 }
 

@@ -5,7 +5,8 @@ import { IPC } from '../shared/ipc'
 
 import { ensureDir } from '../core/fsutil'
 import type { AppServices } from './services'
-import type { GameUiOptions, JvmPresetId, PerfProfileId } from '../shared/types'
+import type { CreateProxyInput, GameUiOptions, JvmPresetId, PerfProfileId } from '../shared/types'
+import { PROXY_NAME_RE, normalizeProxyName, validateProxyInput } from '../shared/proxy'
 
 export function registerIpc(services: AppServices): void {
   const handle = <T>(channel: string, fn: (...args: never[]) => Promise<T> | T): void => {
@@ -28,6 +29,7 @@ export function registerIpc(services: AppServices): void {
     secret: string
     name: string
     uuid: string
+    token: string
   } | null => {
     const account = services.accounts.activeStored()
     return account?.friendCode && account.friendSecret
@@ -35,7 +37,8 @@ export function registerIpc(services: AppServices): void {
           code: account.friendCode,
           secret: account.friendSecret,
           name: account.name,
-          uuid: account.uuid
+          uuid: account.uuid,
+          token: account.accessToken
         }
       : null
   }
@@ -117,6 +120,46 @@ export function registerIpc(services: AppServices): void {
     }
     return services.friends.presence(account, uuids)
   })
+  const proxyAccount = (): {
+    code: string
+    secret: string
+    name: string
+    uuid: string
+    token: string
+  } => {
+    const account = activeFriendAccount()
+    const stored = services.accounts.activeStored()
+    if (!account || !stored || stored.type !== 'microsoft') {
+      throw new Error('Sign in with a Microsoft account to manage server proxies.')
+    }
+    return account
+  }
+
+  handle(IPC.proxiesList, async () => {
+    const account = proxyAccount()
+    await registerFriendAccount(account)
+    return services.proxies.list(account)
+  })
+  handle(IPC.proxiesCreate, async (input: CreateProxyInput) => {
+    const account = proxyAccount()
+    const name = normalizeProxyName(String(input?.name ?? ''))
+    const host = String(input?.host ?? '').trim().toLowerCase()
+    const port = Number(input?.port)
+    const validation = validateProxyInput({ name, host, port })
+    if (validation) throw new Error(validation)
+    await registerFriendAccount(account)
+    return services.proxies.create(account, { name, host, port })
+  })
+  handle(IPC.proxiesRemove, async (name: string) => {
+    const account = proxyAccount()
+    const normalized = normalizeProxyName(String(name ?? ''))
+    // Delete only checks the format, never the current reserved-name policy:
+    // a route created before a policy change must still be removable.
+    if (!PROXY_NAME_RE.test(normalized)) throw new Error('Invalid proxy name.')
+    await registerFriendAccount(account)
+    await services.proxies.remove(account, normalized)
+  })
+
   handle(IPC.chatStart, async () => {
     const account = activeFriendAccount()
     if (!account) throw new Error('Sign in to use chat.')

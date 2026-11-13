@@ -7,6 +7,7 @@ import { SkinAvatar } from './SkinAvatar'
 const NAV: { id: Page; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'instances', label: 'Instances', icon: 'layers' },
+  { id: 'servers', label: 'Servers', icon: 'server' },
   { id: 'discover', label: 'Discover', icon: 'compass' },
   { id: 'performance', label: 'Performance', icon: 'gauge' },
   { id: 'friends', label: 'Friends', icon: 'user' },

@@ -71,6 +71,7 @@ import { LaunchService } from '../core/launch'
 import { PACKS, packById } from '../core/packs'
 import { detectHardware, warmHardwareProbe, makePlan, applyOptions, readGameUi, writeGameUi } from '../core/performance'
 import { FriendStore } from '../core/friends'
+import { ProxyService } from '../core/proxies'
 import { ChatService } from '../core/chat'
 import { scanJava, inspectJava, downloadJava } from '../core/java'
 
@@ -80,6 +81,7 @@ export class AppServices extends EventEmitter {
   readonly progress = new ProgressHub()
   readonly settingsStore = new SettingsStore(this.paths.settings, this.paths.root)
   readonly friends = new FriendStore(join(this.paths.root, 'friends.json'))
+  readonly proxies = new ProxyService()
   readonly chat = new ChatService()
   readonly accounts = new AccountStore(this.paths.accounts, new SafeStorageCipher())
   readonly instances: InstanceStore
@@ -585,6 +587,30 @@ export class AppServices extends EventEmitter {
     const removed = this.accounts.stored(id)
     const wasActive = this.accounts.activeStored()?.id === id
     if (wasActive) this.chat.stop()
+    if (removed?.type === 'microsoft' && removed.friendCode && removed.friendSecret) {
+      // Proxy routes are keyed to the verified Minecraft UUID, so dropping the
+      // local account does not revoke them. Delete them while the token is
+      // still available; a slow API must not block sign-out indefinitely.
+      const auth = {
+        code: removed.friendCode,
+        secret: removed.friendSecret,
+        token: removed.accessToken
+      }
+      const cleanup = (async (): Promise<void> => {
+        const list = await this.proxies.list(auth)
+        for (const route of list.routes) {
+          await this.proxies.remove(auth, route.name)
+        }
+      })()
+      await Promise.race([
+        cleanup.catch((error) => {
+          this.logger.warn('Could not delete proxy routes for removed account', String(error))
+        }),
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, 6000)
+        })
+      ])
+    }
     await this.accounts.remove(id)
     if (removed?.friendCode && removed.friendSecret) {
       await this.friends.revokeChat({ code: removed.friendCode, secret: removed.friendSecret })

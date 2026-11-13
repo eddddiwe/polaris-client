@@ -3,6 +3,7 @@ import type {
   Bootstrap,
   CreateFromPackInput,
   CreateInstanceInput,
+  CreateProxyInput,
   DeviceCodeInfo,
   GameUiOptions,
   GameUiSnapshot,
@@ -28,6 +29,7 @@ import type {
   PerfPlan,
   PerfProfileId,
   PerfScanResult,
+  ProxyRoute,
   Settings,
   VersionSummary
 } from '@shared/types'
@@ -637,6 +639,15 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 export function createMockApi(): Window['polaris'] {
   let launchState: LaunchState = { instanceId: null, status: 'idle' }
   let lastCode: DeviceCodeInfo | null = null
+  let proxies: ProxyRoute[] = [
+    {
+      name: 'astra',
+      address: 'astra.embermc.site',
+      host: 'play.astra.example',
+      port: 25565,
+      createdAt: Date.now() - 86400000
+    }
+  ]
   const launchListeners = new Set<(state: LaunchState) => void>()
   const gameListeners = new Set<(state: { running: boolean; instanceId: string | null }) => void>()
 
@@ -955,6 +966,21 @@ export function createMockApi(): Window['polaris'] {
     rescanJava: async () => java,
     downloadJava: async () => java,
     settingsSnapshot: async () => settings,
+    proxiesList: async () => ({ routes: proxies, relayReady: true }),
+    proxiesCreate: async (input: CreateProxyInput): Promise<ProxyRoute> => {
+      const route: ProxyRoute = {
+        name: input.name,
+        address: `${input.name}.embermc.site`,
+        host: input.host,
+        port: input.port,
+        createdAt: Date.now()
+      }
+      proxies = [...proxies.filter((item) => item.name !== route.name), route]
+      return route
+    },
+    proxiesRemove: async (name: string) => {
+      proxies = proxies.filter((item) => item.name !== name)
+    },
     friendsList: async () => [],
     friendsRemoveMutual: async () => ({ friends: [], synced: true }),
     friendsGetRequests: async () => [],

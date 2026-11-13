@@ -37,7 +37,7 @@ export class AccountStore {
   /** Encrypted values kept if the OS keychain cannot decrypt them yet. */
   private readonly originalTokens = new Map<
     string,
-    { access?: string; refresh?: string; friendSecret?: string }
+    { access?: string; refresh?: string; friendSecret?: string; friendCode?: string }
   >()
 
   constructor(
@@ -76,20 +76,36 @@ export class AccountStore {
         // Track each encrypted field independently. A partially migrated
         // account must not lose its friend secret just because another token
         // was stored in plaintext.
-        const original: { access?: string; refresh?: string; friendSecret?: string } = {}
+        const original: {
+          access?: string
+          refresh?: string
+          friendSecret?: string
+          friendCode?: string
+        } = {}
         if (account.accessToken.startsWith(ENCRYPTED_PREFIX)) original.access = account.accessToken
         if (account.refreshToken?.startsWith(ENCRYPTED_PREFIX)) original.refresh = account.refreshToken
         if (account.friendSecret?.startsWith(ENCRYPTED_PREFIX)) original.friendSecret = account.friendSecret
-        if (Object.keys(original).length > 0) this.originalTokens.set(account.id, original)
+        if (Object.keys(original).length > 0) {
+          original.friendCode = account.friendCode
+          this.originalTokens.set(account.id, original)
+        }
 
         account.accessToken = await this.decode(account.accessToken)
         if (account.refreshToken) account.refreshToken = await this.decode(account.refreshToken)
         const hadStoredSecret = Boolean(account.friendSecret)
-        if (hadStoredSecret) account.friendSecret = await this.decode(account.friendSecret as string)
-        // A legacy account has no secret yet. If a stored secret failed to
-        // decrypt, keep the encrypted original instead of silently rotating
-        // the account's API credential.
-        if (!account.friendSecret && !hadStoredSecret) account.friendSecret = generateFriendSecret()
+        if (hadStoredSecret) {
+          account.friendSecret = await this.decode(account.friendSecret as string)
+          if (!account.friendSecret) account.friendSecret = undefined
+          // Keep the code and the encrypted original when decryption fails.
+          // A later start with a working keychain can recover the secret; the
+          // code must not rotate out from under that ciphertext.
+        } else {
+          // No secret was ever stored. If a code already exists, it belongs to
+          // an old Worker record; rotate the code with the new secret so the
+          // pair is always coherent.
+          if (account.friendCode) account.friendCode = undefined
+          account.friendSecret = generateFriendSecret()
+        }
       }
       // Only generate friend code for Microsoft accounts, not offline accounts
       if (!account.friendCode && account.type === 'microsoft') {
@@ -166,9 +182,10 @@ export class AccountStore {
           const encodedSecret = await this.encodeSecret(account.friendSecret)
           if (encodedSecret) {
             copy.friendSecret = encodedSecret
-          } else if (original?.friendSecret) {
+          } else if (original?.friendSecret && account.friendCode === original.friendCode) {
             // Encryption is temporarily unavailable. Keep the previous
-            // ciphertext rather than writing a plaintext bearer credential.
+            // ciphertext rather than writing a plaintext bearer credential,
+            // but only while the code still matches the record it belongs to.
             copy.friendSecret = original.friendSecret
             account.friendSecret = undefined
           } else {
@@ -176,7 +193,7 @@ export class AccountStore {
             delete copy.friendSecret
             account.friendSecret = undefined
           }
-        } else if (original?.friendSecret) {
+        } else if (original?.friendSecret && account.friendCode === original.friendCode) {
           copy.friendSecret = original.friendSecret
         }
       }
@@ -241,6 +258,21 @@ export class AccountStore {
 
   stored(id: string): StoredAccount | undefined {
     return this.data.accounts.find((account) => account.id === id)
+  }
+
+  /**
+   * True when an encrypted secret is still on disk for this account's current
+   * code, but could not be decrypted yet. The caller must not rotate the code
+   * or generate a replacement secret; the next successful load recovers it.
+   */
+  hasRecoverableSecret(id: string): boolean {
+    const original = this.originalTokens.get(id)
+    const account = this.stored(id)
+    return Boolean(
+      original?.friendSecret &&
+        account?.friendCode &&
+        original.friendCode === account.friendCode
+    )
   }
 
   activeStored(): StoredAccount | undefined {

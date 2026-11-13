@@ -37,6 +37,14 @@ function renderSidebar(options: {
   )
 }
 
+describe('Sidebar navigation', () => {
+  it('includes the public Servers tab', () => {
+    const html = renderSidebar({})
+    expect(html).toContain('Servers')
+    expect(html).toContain('Instances')
+  })
+})
+
 describe('Sidebar running card', () => {
   it('shows the running instance name and stop control', () => {
     const html = renderSidebar({

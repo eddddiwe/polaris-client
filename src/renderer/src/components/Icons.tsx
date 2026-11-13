@@ -13,6 +13,7 @@ export type IconName =
   | 'trash'
   | 'search'
   | 'check'
+  | 'copy'
   | 'x'
   | 'minimize'
   | 'maximize'
@@ -162,6 +163,13 @@ function buildGlyph(name: IconName): JSX.Element {
       )
     case 'check':
       return <path d="m5 12.5 4.5 4.5L19 6.5" />
+    case 'copy':
+      return (
+        <>
+          <rect x="9" y="9" width="11" height="11" rx="2" />
+          <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+        </>
+      )
     case 'x':
       return (
         <>

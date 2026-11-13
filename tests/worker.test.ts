@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 // @ts-ignore The Worker is a plain ESM module, intentionally outside the app tsconfig.
-import worker from '../website/api/worker.js'
+import worker, { ProxyRegistry } from '../website/api/worker.js'
 
 class FakeKV {
   readonly values = new Map<string, string>()
@@ -39,11 +39,60 @@ class FakeKV {
 }
 
 const kv = new FakeKV()
+class FakeStorage {
+  readonly values = new Map<string, unknown>()
+  private queue: Promise<unknown> = Promise.resolve()
+
+  async get(key: string | string[]): Promise<unknown> {
+    if (Array.isArray(key)) {
+      return new Map(key.map((name) => [name, this.values.get(name) ?? null]))
+    }
+    return this.values.get(key) ?? null
+  }
+
+  async put(key: string, value: unknown): Promise<void> {
+    this.values.set(key, value)
+  }
+
+  async delete(key: string): Promise<void> {
+    this.values.delete(key)
+  }
+
+  async list(options: { prefix?: string } = {}): Promise<Map<string, unknown>> {
+    const prefix = options.prefix ?? ''
+    return new Map(
+      [...this.values.entries()].filter(([key]) => key.startsWith(prefix))
+    )
+  }
+
+  /** Serialize transactions like a Durable Object's single-threaded storage. */
+  transaction<T>(fn: (txn: FakeStorage) => Promise<T>): Promise<T> {
+    const run = this.queue.then(() => fn(this))
+    this.queue = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+}
+
+const proxyStorage = new FakeStorage()
+const proxyRegistry = new ProxyRegistry({ storage: proxyStorage } as unknown as never)
+const proxyBinding = {
+  idFromName: (name: string) => name,
+  get: () => ({
+    fetch: (input: string, init?: RequestInit) => proxyRegistry.fetch(new Request(input, init))
+  })
+}
+
+const RELAY_SECRET = 'r'.repeat(43)
 const env = {
   FRIENDS: kv,
+  PROXY_REGISTRY: proxyBinding,
   CURRENT_VERSION: '0.4.2',
   MIN_VERSION: '0.4.2',
-  TURNSTILE_SECRET: 'test-turnstile-secret'
+  TURNSTILE_SECRET: 'test-turnstile-secret',
+  RELAY_SECRET
 }
 let ipCounter = 0
 
@@ -60,6 +109,7 @@ async function call(
     body?: unknown
     origin?: string
     ip?: string
+    headers?: Record<string, string>
     env?: Record<string, unknown>
   } = {}
 ): Promise<Response> {
@@ -69,6 +119,7 @@ async function call(
   if (options.code) headers['X-Polaris-Code'] = options.code
   if (options.secret) headers['X-Polaris-Secret'] = options.secret
   if (options.origin) headers.Origin = options.origin
+  if (options.headers) Object.assign(headers, options.headers)
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
   const request = new Request(`https://polaris.test${path}`, {
     method: options.method ?? 'GET',
@@ -564,5 +615,361 @@ describe('feedback endpoint', () => {
       body: { token: 'turnstile-token', message: 'A valid bug report message.' }
     })
     expect(response.status).toBe(503)
+  })
+})
+
+const PROXY_USER = 'POLARIS-EEEE-EEEE'
+const PROXY_SECRET = 'e'.repeat(43)
+const PROXY_UUID = '55555555-5555-4555-8555-555555555555'
+const OTHER_USER = 'POLARIS-FFFF-FFFF'
+const OTHER_SECRET = 'f'.repeat(43)
+const OTHER_UUID = '66666666-6666-4666-8666-666666666666'
+const UNVERIFIED_USER = 'POLARIS-GGGG-GGGG'
+const UNVERIFIED_SECRET = 'g'.repeat(43)
+const UNVERIFIED_UUID = '77777777-7777-4777-8777-777777777777'
+const VERIFY_USER = 'POLARIS-HHHH-HHHH'
+const VERIFY_SECRET = 'h'.repeat(43)
+const VERIFY_UUID = '88888888-8888-4888-8888-888888888888'
+
+/** Simulate the Worker writing `proxyUuid` after a live Mojang check. */
+function markVerified(code: string, uuid: string): void {
+  const raw = kv.values.get(`friend:${code}`)
+  const info = raw ? JSON.parse(raw) : {}
+  kv.values.set(
+    `friend:${code}`,
+    JSON.stringify({ ...info, proxyUuid: uuid, proxyVerifiedAt: Date.now() })
+  )
+}
+
+describe('Polaris Worker proxies', () => {
+  beforeAll(async () => {
+    await register(PROXY_USER, PROXY_SECRET, 'Proxy User', PROXY_UUID)
+    markVerified(PROXY_USER, PROXY_UUID)
+    await register(OTHER_USER, OTHER_SECRET, 'Other User', OTHER_UUID)
+    markVerified(OTHER_USER, OTHER_UUID)
+    await register(UNVERIFIED_USER, UNVERIFIED_SECRET, 'Unverified User', UNVERIFIED_UUID)
+    await register(VERIFY_USER, VERIFY_SECRET, 'Verify User', VERIFY_UUID)
+  })
+
+  beforeEach(() => {
+    // Routes live in the Durable Object, not the friend KV. Reset them so one
+    // test cannot affect the five-route limit or the relay snapshot.
+    proxyStorage.values.clear()
+    // A fresh relay heartbeat is what makes the feature "ready".
+    kv.values.set('relay:heartbeat', JSON.stringify({ at: Date.now() }))
+  })
+
+  it('requires account authentication to list or create', async () => {
+    const list = await call('/v1/proxies')
+    expect(list.status).toBe(401)
+    const create = await call('/v1/proxies', {
+      method: 'POST',
+      body: { name: 'proxytest', host: 'play.example.com', port: 25565 }
+    })
+    expect(create.status).toBe(401)
+  })
+
+  it('requires a verified Minecraft profile, not just a friend code', async () => {
+    const list = await call('/v1/proxies', {
+      code: UNVERIFIED_USER,
+      secret: UNVERIFIED_SECRET
+    })
+    expect(list.status).toBe(403)
+    expect((await list.json()).error).toMatch(/verify your Minecraft/i)
+
+    const create = await call('/v1/proxies', {
+      method: 'POST',
+      code: UNVERIFIED_USER,
+      secret: UNVERIFIED_SECRET,
+      body: { name: 'unverified', host: 'play.example.com', port: 25565 }
+    })
+    expect(create.status).toBe(403)
+  })
+
+  it('verifies a live Minecraft profile and preserves it on re-registration', async () => {
+    const profileId = '99999999999999999999999999999999'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ id: profileId, name: 'Verify User' }), { status: 200 })
+      )
+    )
+
+    const verified = await call('/v1/proxies/verify', {
+      method: 'POST',
+      code: VERIFY_USER,
+      secret: VERIFY_SECRET,
+      body: { token: 'minecraft-access-token' }
+    })
+    expect(verified.status).toBe(200)
+    expect(await verified.json()).toEqual({
+      verified: true,
+      uuid: '99999999-9999-9999-9999-999999999999'
+    })
+
+    const stored = JSON.parse(kv.values.get(`friend:${VERIFY_USER}`) || '{}')
+    expect(stored.proxyUuid).toBe('99999999-9999-9999-9999-999999999999')
+
+    // Signing in again calls friends/register. It must not drop proxyUuid.
+    await register(VERIFY_USER, VERIFY_SECRET, 'Verify User', VERIFY_UUID)
+    const list = await call('/v1/proxies', { code: VERIFY_USER, secret: VERIFY_SECRET })
+    expect(list.status).toBe(200)
+
+    // The same account cannot silently switch to a different Minecraft UUID.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', name: 'Other Profile' }),
+          { status: 200 }
+        )
+      )
+    )
+    const switched = await call('/v1/proxies/verify', {
+      method: 'POST',
+      code: VERIFY_USER,
+      secret: VERIFY_SECRET,
+      body: { token: 'different-token' }
+    })
+    expect(switched.status).toBe(409)
+  })
+
+  it('rejects an invalid Minecraft token', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 401 })))
+    const response = await call('/v1/proxies/verify', {
+      method: 'POST',
+      code: UNVERIFIED_USER,
+      secret: UNVERIFIED_SECRET,
+      body: { token: 'expired-token' }
+    })
+    expect(response.status).toBe(401)
+    expect((await response.json()).error).toMatch(/not valid/i)
+  })
+
+  it('does not report a Mojang outage as an invalid session', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 500 })))
+    const response = await call('/v1/proxies/verify', {
+      method: 'POST',
+      code: UNVERIFIED_USER,
+      secret: UNVERIFIED_SECRET,
+      body: { token: 'valid-token' }
+    })
+    expect(response.status).toBe(503)
+    expect((await response.json()).error).toMatch(/unavailable/i)
+  })
+
+  it('creates, lists, isolates and deletes a route', async () => {
+    const created = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      body: { name: 'ProxyTest.embermc.site', host: 'Play.Example.com', port: 25565 }
+    })
+    expect(created.status).toBe(201)
+    const createdBody = await created.json()
+    expect(createdBody.route).toEqual({
+      name: 'proxytest',
+      address: 'proxytest.embermc.site',
+      host: 'play.example.com',
+      port: 25565,
+      createdAt: expect.any(Number)
+    })
+
+    const mine = await call('/v1/proxies', { code: PROXY_USER, secret: PROXY_SECRET })
+    expect(mine.status).toBe(200)
+    const mineBody = await mine.json()
+    expect(mineBody.routes).toHaveLength(1)
+    expect(mineBody.relayReady).toBe(true)
+
+    // Another account cannot see or delete it, and the delete endpoint does not
+    // reveal that the name exists.
+    const theirs = await call('/v1/proxies', { code: OTHER_USER, secret: OTHER_SECRET })
+    expect((await theirs.json()).routes).toEqual([])
+    const denied = await call('/v1/proxies/proxytest', {
+      method: 'DELETE',
+      code: OTHER_USER,
+      secret: OTHER_SECRET
+    })
+    expect(denied.status).toBe(404)
+
+    const duplicate = await call('/v1/proxies', {
+      method: 'POST',
+      code: OTHER_USER,
+      secret: OTHER_SECRET,
+      body: { name: 'proxytest', host: 'other.example.com', port: 25565 }
+    })
+    expect(duplicate.status).toBe(409)
+
+    const removed = await call('/v1/proxies/proxytest', {
+      method: 'DELETE',
+      code: PROXY_USER,
+      secret: PROXY_SECRET
+    })
+    expect(removed.status).toBe(200)
+    const after = await call('/v1/proxies', { code: PROXY_USER, secret: PROXY_SECRET })
+    expect((await after.json()).routes).toEqual([])
+  })
+
+  it('reports relayReady false and refuses creates without a relay secret', async () => {
+    const response = await call('/v1/proxies', {
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      env: { RELAY_SECRET: '' }
+    })
+    expect(response.status).toBe(200)
+    expect((await response.json()).relayReady).toBe(false)
+
+    const create = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      env: { RELAY_SECRET: '' },
+      body: { name: 'norelay', host: 'play.example.com', port: 25565 }
+    })
+    expect(create.status).toBe(503)
+    expect((await create.json()).error).toMatch(/not online/i)
+  })
+
+  it('reports relayReady false when the heartbeat is stale', async () => {
+    kv.values.set('relay:heartbeat', JSON.stringify({ at: Date.now() - 120_000 }))
+    const response = await call('/v1/proxies', {
+      code: PROXY_USER,
+      secret: PROXY_SECRET
+    })
+    expect(response.status).toBe(200)
+    expect((await response.json()).relayReady).toBe(false)
+
+    const create = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      body: { name: 'staleheartbeat', host: 'play.example.com', port: 25565 }
+    })
+    expect(create.status).toBe(503)
+  })
+
+  it('accepts a relay heartbeat only with the relay secret', async () => {
+    const missing = await call('/v1/proxies/heartbeat', { method: 'POST' })
+    expect(missing.status).toBe(401)
+    const wrong = await call('/v1/proxies/heartbeat', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${'w'.repeat(43)}` }
+    })
+    expect(wrong.status).toBe(401)
+    const accepted = await call('/v1/proxies/heartbeat', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${RELAY_SECRET}` }
+    })
+    expect(accepted.status).toBe(200)
+  })
+
+  it('serializes concurrent claims so a name has exactly one owner', async () => {
+    const [first, second] = await Promise.all([
+      call('/v1/proxies', {
+        method: 'POST',
+        code: PROXY_USER,
+        secret: PROXY_SECRET,
+        body: { name: 'raceclaim', host: 'play.example.com', port: 25565 }
+      }),
+      call('/v1/proxies', {
+        method: 'POST',
+        code: OTHER_USER,
+        secret: OTHER_SECRET,
+        body: { name: 'raceclaim', host: 'other.example.com', port: 25565 }
+      })
+    ])
+    expect([first.status, second.status].sort()).toEqual([201, 409])
+  })
+
+  it('rejects reserved names, private targets, bad ports and punycode', async () => {
+    const cases = [
+      { name: 'admin', host: 'play.example.com', port: 25565, message: /reserved/i },
+      { name: 'my--server', host: 'play.example.com', port: 25565, message: /Invalid/i },
+      { name: 'xn--server', host: 'play.example.com', port: 25565, message: /Invalid/i },
+      { name: 'proxytest', host: '10.0.0.1', port: 25565, message: /Private/i },
+      { name: 'proxytest', host: 'localhost', port: 25565, message: /localhost/i },
+      { name: 'proxytest', host: 'play.example.com', port: 80, message: /above 1023/i },
+      { name: 'proxytest', host: 'play.example.com:25565', port: 25565, message: /without a port/i },
+      { name: 'proxytest', host: '999.1.1.1', port: 25565, message: /valid IPv4/i },
+      { name: 'proxytest', host: '192.168.1.256', port: 25565, message: /valid IPv4/i }
+    ]
+    for (const testCase of cases) {
+      const response = await call('/v1/proxies', {
+        method: 'POST',
+        code: PROXY_USER,
+        secret: PROXY_SECRET,
+        body: { name: testCase.name, host: testCase.host, port: testCase.port }
+      })
+      expect(response.status, testCase.host).toBe(400)
+      expect((await response.json()).error).toMatch(testCase.message)
+    }
+  })
+
+  it('enforces the five-route account limit', async () => {
+    for (let index = 1; index <= 5; index += 1) {
+      const response = await call('/v1/proxies', {
+        method: 'POST',
+        code: PROXY_USER,
+        secret: PROXY_SECRET,
+        body: { name: `limit${index}`, host: 'play.example.com', port: 25565 }
+      })
+      expect(response.status).toBe(201)
+    }
+    const over = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      body: { name: 'limit6', host: 'play.example.com', port: 25565 }
+    })
+    expect(over.status).toBe(409)
+    expect((await over.json()).error).toMatch(/up to 5/i)
+
+    const list = await call('/v1/proxies', { code: PROXY_USER, secret: PROXY_SECRET })
+    for (const route of (await list.json()).routes) {
+      await call(`/v1/proxies/${route.name}`, {
+        method: 'DELETE',
+        code: PROXY_USER,
+        secret: PROXY_SECRET
+      })
+    }
+  })
+
+  it('feeds the relay only with a server secret and omits owners', async () => {
+    const created = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      body: { name: 'relaytest', host: 'play.example.com', port: 25565 }
+    })
+    expect(created.status).toBe(201)
+
+    const missing = await call('/v1/proxies/relay')
+    expect(missing.status).toBe(401)
+    const wrong = await call('/v1/proxies/relay', {
+      headers: { Authorization: `Bearer ${'w'.repeat(43)}` }
+    })
+    expect(wrong.status).toBe(401)
+
+    const request = new Request('https://polaris.test/v1/proxies/relay', {
+      headers: { Authorization: `Bearer ${RELAY_SECRET}` }
+    })
+    const response = await (worker as any).fetch(request, env)
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    const route = body.routes.find((entry: { name: string }) => entry.name === 'relaytest')
+    expect(route).toEqual({
+      name: 'relaytest',
+      address: 'relaytest.embermc.site',
+      host: 'play.example.com',
+      port: 25565,
+      createdAt: expect.any(Number)
+    })
+    expect(route.owner).toBeUndefined()
+
+    await call('/v1/proxies/relaytest', {
+      method: 'DELETE',
+      code: PROXY_USER,
+      secret: PROXY_SECRET
+    })
   })
 })

@@ -24,6 +24,9 @@ export function createTauriApi(): PolarisAPI {
     fabricLoaders: (mcVersion) => invoke('fabric_loaders', { mcVersion }),
     fabricEnsure: (mcVersion, preferredLoader) => invoke('fabric_ensure', { mcVersion, preferredLoader }),
     importMrpack: () => invoke('import_mrpack'),
+    proxiesList: () => invoke('proxies_list'),
+    proxiesCreate: (input) => invoke('proxies_create', { input }),
+    proxiesRemove: (name) => invoke('proxies_remove', { name }),
     friendsRequest: async (code: string) => invoke('friends_request', { code }),
     friendsRespond: async (friendCode: string, action: 'accept' | 'decline') =>
       invoke('friends_respond', { friendCode, action }),

@@ -14,6 +14,7 @@ export type Page =
   | 'home'
   | 'instances'
   | 'instance'
+  | 'servers'
   | 'discover'
   | 'performance'
   | 'settings'
