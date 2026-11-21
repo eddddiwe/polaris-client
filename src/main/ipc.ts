@@ -4,6 +4,7 @@ import { readdir, rename } from 'node:fs/promises'
 import { IPC } from '../shared/ipc'
 
 import { ensureDir } from '../core/fsutil'
+import type { StoredAccount } from '../core/accounts'
 import type { AppServices } from './services'
 import type { CreateProxyInput, GameUiOptions, JvmPresetId, PerfProfileId } from '../shared/types'
 import { PROXY_NAME_RE, normalizeProxyName, validateProxyInput } from '../shared/proxy'
@@ -43,16 +44,22 @@ export function registerIpc(services: AppServices): void {
       : null
   }
 
-  const registerFriendAccount = async (account: {
-    code: string
-    secret: string
-    name: string
-    uuid: string
-  }): Promise<void> => {
+  const registerFriendAccount = async (
+    account: {
+      code: string
+      secret: string
+      name: string
+      uuid: string
+    },
+    useLocal = true
+  ): Promise<void> => {
     if (!(await services.friends.register(account, account.name, account.uuid))) {
       throw new Error('Could not authenticate with the Polaris API. Check your connection and try again.')
     }
-    await services.friends.useAccount(account.code)
+    // Proxy calls only need the Worker-side profile. Switching the single
+    // local friend cache here would overwrite the newly selected account's
+    // friends if the user changes accounts during the network call.
+    if (useLocal) await services.friends.useAccount(account.code)
   }
 
   handle(IPC.friendsList, async () => {
@@ -120,43 +127,80 @@ export function registerIpc(services: AppServices): void {
     }
     return services.friends.presence(account, uuids)
   })
-  const proxyAccount = (): {
+  // Proxy routes are keyed to the Worker's verified Minecraft UUID. A live
+  // token is needed only when the Worker asks for ownership verification, so a
+  // refresh failure must not block list/delete for an already-verified account.
+  let proxyRefresh: { id: string; promise: Promise<StoredAccount> } | null = null
+  const assertActiveAccount = (id: string): void => {
+    if (services.accounts.activeStored()?.id !== id) {
+      throw new Error('Account changed. Try again.')
+    }
+  }
+  const proxyAccount = async (): Promise<{
+    id: string
     code: string
     secret: string
     name: string
     uuid: string
     token: string
-  } => {
-    const account = activeFriendAccount()
+  }> => {
     const stored = services.accounts.activeStored()
-    if (!account || !stored || stored.type !== 'microsoft') {
+    if (!stored || stored.type !== 'microsoft') {
       throw new Error('Sign in with a Microsoft account to manage server proxies.')
     }
-    return account
+    let account = stored
+    try {
+      if (!proxyRefresh || proxyRefresh.id !== stored.id) {
+        const promise = services.auth.refreshIfNeeded(stored).finally(() => {
+          if (proxyRefresh?.promise === promise) proxyRefresh = null
+        })
+        proxyRefresh = { id: stored.id, promise }
+      }
+      account = await proxyRefresh.promise
+    } catch {
+      // Keep the stored account. ProxyService only needs the token if the
+      // Worker returns 403; that path will surface the sign-in error.
+      account = stored
+    }
+    assertActiveAccount(stored.id)
+    if (!account.friendCode || !account.friendSecret) {
+      throw new Error('Could not authenticate with the Polaris API. Sign in with Microsoft again.')
+    }
+    return {
+      id: account.id,
+      code: account.friendCode,
+      secret: account.friendSecret,
+      name: account.name,
+      uuid: account.uuid,
+      token: account.accessToken
+    }
   }
 
   handle(IPC.proxiesList, async () => {
-    const account = proxyAccount()
-    await registerFriendAccount(account)
+    const account = await proxyAccount()
+    await registerFriendAccount(account, false)
+    assertActiveAccount(account.id)
     return services.proxies.list(account)
   })
   handle(IPC.proxiesCreate, async (input: CreateProxyInput) => {
-    const account = proxyAccount()
     const name = normalizeProxyName(String(input?.name ?? ''))
     const host = String(input?.host ?? '').trim().toLowerCase()
     const port = Number(input?.port)
     const validation = validateProxyInput({ name, host, port })
     if (validation) throw new Error(validation)
-    await registerFriendAccount(account)
+    const account = await proxyAccount()
+    await registerFriendAccount(account, false)
+    assertActiveAccount(account.id)
     return services.proxies.create(account, { name, host, port })
   })
   handle(IPC.proxiesRemove, async (name: string) => {
-    const account = proxyAccount()
     const normalized = normalizeProxyName(String(name ?? ''))
     // Delete only checks the format, never the current reserved-name policy:
     // a route created before a policy change must still be removable.
     if (!PROXY_NAME_RE.test(normalized)) throw new Error('Invalid proxy name.')
-    await registerFriendAccount(account)
+    const account = await proxyAccount()
+    await registerFriendAccount(account, false)
+    assertActiveAccount(account.id)
     await services.proxies.remove(account, normalized)
   })
 
