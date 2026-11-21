@@ -14,12 +14,10 @@ import { AccountModal, ConfirmModal, NewInstanceModal } from './components/Modal
 import { PolarisMark } from './components/Icons'
 
 function getApi(): PolarisAPI {
+  // Electron installs this from the preload bridge; the browser preview
+  // installs one stable mock before importing the app.
   if (window.polaris) return window.polaris
-  // Lazy-load mock API for web preview mode (code-split, not in main bundle)
-  const mockModule = (window as any).__mockModule
-  if (mockModule) return mockModule.createMockApi()
-  // Synchronous fallback - should not reach here in production
-  throw new Error('Polaris API not available. Run in Electron or use npm run dev:web for preview.')
+  throw new Error('Polaris API not available. Run in Electron or use npm run preview:web for the browser preview.')
 }
 
 /**
@@ -440,6 +438,7 @@ export default function App(): JSX.Element {
   }
 
   const activeInstance = boot.instances.find((instance) => instance.id === activeInstanceId)
+  const runningInstance = boot.instances.find((instance) => instance.id === launchState.instanceId)
   const style = { '--accent': boot.settings.accent } as CSSProperties
   const {
     instances: InstancesPage,
@@ -495,9 +494,14 @@ export default function App(): JSX.Element {
           {gameRunning && (
             <div className="game-banner">
               <span className="status-dot status-dot-live" />
-              <span>Minecraft is running. Launcher resources are parked.</span>
+              <span>
+                {runningInstance?.kind === 'server'
+                  ? 'Dedicated server is running.'
+                  : 'Minecraft is running.'}
+                {boot.settings.pauseUiDuringGame ? ' Launcher resources are parked.' : ''}
+              </span>
               <button className="btn btn-ghost btn-sm" onClick={() => void stop()}>
-                Stop game
+                {runningInstance?.kind === 'server' ? 'Stop server' : 'Stop game'}
               </button>
             </div>
           )}

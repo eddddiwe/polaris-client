@@ -3267,6 +3267,10 @@ input[type='range'] {
 }
 
 .inline-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   margin-top: 10px;
   padding: 9px 11px;
   border: 1px solid rgba(251, 113, 133, 0.3);
@@ -8366,6 +8370,213 @@ input[type='range']:focus-visible::-webkit-slider-thumb {
   .proxy-steps {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------- launcher polish corrections ---------- */
+
+/*
+  The late premium layer re-declared several older classes. Keep the compact
+  behavior without deleting the design layer: one empty-state icon, a true
+  small spinner, a styled route fallback, and a sticky modal action bar.
+*/
+.empty-state::before {
+  display: none;
+}
+
+.spinner.spinner-sm {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
+}
+
+.page-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  padding: 40px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.modal {
+  /* Keep a focused pack or input from scrolling under the sticky footer. */
+  scroll-padding-bottom: 72px;
+}
+
+/* Only a footer at the end of the modal should stick; a mid-body action bar
+   (for example before the account privacy note) must scroll normally. */
+.modal-actions:last-child {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: 16px;
+  padding: 12px 0 4px;
+  background: linear-gradient(180deg, transparent, #0b0d15 24%);
+  backdrop-filter: blur(8px);
+}
+
+/* The account chip and running card must remain reachable at 660 px tall. */
+.sidebar {
+  overflow-y: auto;
+}
+
+.account-chip,
+.sidebar-game {
+  flex: none;
+}
+
+.sidebar-spacer {
+  min-height: 10px;
+}
+
+/* Do not cover download progress with a toast. */
+.app:has(.progress-dock) .toasts {
+  bottom: 108px;
+}
+
+/* The premium hero rule outranked the 1130 px single-column rule. */
+@media (max-width: 1130px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 32px;
+  }
+
+  .hero-art {
+    display: none;
+  }
+}
+
+/* Keep performance controls closer to the first screen at 1060 px. */
+@media (max-width: 1130px) {
+  .tier-rail {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .tier-cell {
+    padding: 9px 10px;
+  }
+
+  .tier-cell small,
+  .tier-cell em {
+    display: none;
+  }
+
+  .hw-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .hw-card {
+    padding: 10px;
+  }
+
+  .hw-card strong {
+    overflow: hidden;
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .hw-card small {
+    display: none;
+  }
+}
+
+/* Meaningful metadata should not be squint-sized. */
+.mini-mod,
+.src,
+.tag,
+.hw-label {
+  font-size: 10px;
+}
+
+.pack-state.partial {
+  color: #fbbf24;
+}
+
+/* Keep the checkbox focusable; display:none removed it from the AT tree. */
+.pack-check {
+  position: relative;
+}
+
+.pack-check input {
+  display: block;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pack-check:focus-within {
+  outline: 2px solid color-mix(in srgb, var(--accent) 65%, white);
+  outline-offset: 2px;
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled,
+.switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* The 1x1 pack checkbox is visually hidden; keep it hidden when disabled. */
+.pack-check input[type='checkbox'] {
+  display: block;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pack-check input:disabled {
+  opacity: 0;
+}
+
+.pack-state.checking {
+  color: var(--muted);
+}
+
+/* Keep the error/loading state inside the two-column chat shell instead of
+   squeezing it into the 290 px conversation column. */
+.chat-panel > .inline-error,
+.chat-panel > .loading-inline {
+  grid-column: 1 / -1;
+  align-self: center;
+  justify-self: stretch;
+}
+
+.hero-chips {
+  max-width: 100%;
+  justify-content: center;
+}
+
+.hero-chips .chip {
+  display: inline-block;
+  max-width: 108px;
+  overflow: hidden;
+  line-height: 27px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.score-ring.unavailable {
+  box-shadow: none;
+}
+
+.score-ring.unavailable .score-inner strong {
+  color: var(--muted);
+}
+
+/* Toasts are informational; never let the stack swallow a click underneath. */
+.toasts {
+  pointer-events: none;
 }
 
 /* ---------- reduced motion ---------- */

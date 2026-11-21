@@ -11,6 +11,9 @@ coverage/
 .DS_Store
 Thumbs.db
 
+# Cloudflare Wrangler local state
+.wrangler/
+
 # Rust/Tauri
 src-tauri/target/
 .cargo/

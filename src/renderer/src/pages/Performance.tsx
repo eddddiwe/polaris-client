@@ -24,6 +24,8 @@ export function PerformancePage(): JSX.Element {
   const [profile, setProfile] = useState<PerfProfileId>(instance?.perfProfile ?? 'balanced')
   const [memory, setMemory] = useState(instance?.memoryMb ?? hardware.recommendedMemoryMb)
   const [plan, setPlan] = useState<PerfPlan | null>(null)
+  const [planError, setPlanError] = useState<string | null>(null)
+  const [planNonce, setPlanNonce] = useState(0)
   const [busy, setBusy] = useState(false)
   const [scanning, setScanning] = useState(false)
 
@@ -37,24 +39,39 @@ export function PerformancePage(): JSX.Element {
     if (!instance) return
     let cancelled = false
     // Debounce so dragging the heap slider doesn't fire one IPC plan per step.
+    // A retry (or a changed input) must not leave the previous failure on
+    // screen while the new plan is in flight.
+    setPlanError(null)
     const timer = window.setTimeout(() => {
       api
         .planPerformance(instance.id, profile, memory)
         .then((value) => {
-          if (!cancelled) setPlan(value)
+          if (cancelled) return
+          setPlan(value)
+          setPlanError(null)
         })
-        .catch(() => undefined)
+        .catch((error) => {
+          if (cancelled) return
+          // Drop the old plan so its score and notes cannot masquerade as the
+          // result of the failed request.
+          setPlan(null)
+          setPlanError(errorMessage(error))
+        })
     }, PLAN_DEBOUNCE_MS)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [api, instance?.id, profile, memory])
+  }, [api, instance?.id, profile, memory, planNonce])
 
   const score = plan?.score ?? 0
   const maxMemory = useMemo(() => Math.min(16384, Math.max(4096, Math.round((hardware.ramGb * 1024) / 2))), [hardware.ramGb])
   const memoryGb = useMemo(() => Math.round(memory / 1024), [memory])
-  const jvmPreview = useMemo(() => (plan?.jvmArgs ?? []).join('\n') || 'Calculating…', [plan])
+  const jvmPreview = useMemo(
+    () => (planError ? 'Plan unavailable' : (plan?.jvmArgs ?? []).join('\n') || 'Calculating…'),
+    [plan, planError]
+  )
+  const scoreLabel = planError ? 'unavailable' : plan ? '/ 100' : 'calculating'
   const planRows = useMemo(
     () =>
       plan
@@ -196,6 +213,7 @@ export function PerformancePage(): JSX.Element {
               </label>
               <input
                 type="range"
+                aria-label="Heap allocation"
                 min={2048}
                 max={maxMemory}
                 step={512}
@@ -258,10 +276,13 @@ export function PerformancePage(): JSX.Element {
 
         <aside className="perf-side">
           <section className="panel score-panel">
-            <div className="score-ring" style={{ '--score': `${score * 3.6}deg` } as CSSProperties}>
+            <div
+              className={`score-ring ${planError ? 'unavailable' : ''}`}
+              style={{ '--score': `${(plan ? score : 0) * 3.6}deg` } as CSSProperties}
+            >
               <div className="score-inner">
-                <strong>{score}</strong>
-                <span>/ 100</span>
+                <strong>{plan ? score : '—'}</strong>
+                <span>{scoreLabel}</span>
               </div>
             </div>
             <h3>Estimated headroom</h3>
@@ -288,7 +309,17 @@ export function PerformancePage(): JSX.Element {
                 <h2>Plan</h2>
               </div>
             </div>
-            {plan ? (
+            {planError ? (
+              <div className="inline-error" role="alert">
+                <span>{planError}</span>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setPlanNonce((value) => value + 1)}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : plan ? (
               <div className="plan-options">
                 {planRows.map((row) => (
                   <div key={row.key} className="plan-option">
@@ -336,7 +367,12 @@ const ProfileGrid = memo(function ProfileGrid({ profile, onSelect }: { profile: 
   return (
     <div className="profile-grid">
       {PROFILES.map(([id, title, sub, body, icon]) => (
-        <button key={id} className={`profile-card tall ${profile === id ? 'active' : ''}`} onClick={() => onSelect(id)}>
+        <button
+          key={id}
+          className={`profile-card tall ${profile === id ? 'active' : ''}`}
+          aria-pressed={profile === id}
+          onClick={() => onSelect(id)}
+        >
           <span className="profile-icon">
             <Icon name={icon} size={18} />
           </span>

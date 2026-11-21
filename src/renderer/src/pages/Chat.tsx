@@ -134,6 +134,8 @@ export function ChatPage(): JSX.Element {
   const { api, boot, toast, openAccount, navigate } = useApp()
   const [friends, setFriends] = useState<Friend[]>([])
   const [friendsLoading, setFriendsLoading] = useState(true)
+  const [friendsError, setFriendsError] = useState<string | null>(null)
+  const [friendsNonce, setFriendsNonce] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
   const [threads, setThreads] = useState<Record<string, ChatMessage[]>>({})
   const [unread, setUnread] = useState<Record<string, number>>({})
@@ -247,6 +249,7 @@ export function ChatPage(): JSX.Element {
     setThreads({})
     setUnread({})
     setHistoryError(null)
+    setFriendsError(null)
     setSelected(null)
     selectedRef.current = null
     loadedRef.current = new Set()
@@ -260,10 +263,14 @@ export function ChatPage(): JSX.Element {
     void api
       .friendsList()
       .then((list) => {
-        if (!cancelled) setFriends(list)
+        if (cancelled) return
+        setFriends(list)
+        setFriendsError(null)
       })
       .catch((error) => {
-        if (!cancelled) toast(errorMessage(error), 'error')
+        if (cancelled) return
+        setFriendsError(errorMessage(error))
+        toast(errorMessage(error), 'error')
       })
       .finally(() => {
         if (!cancelled) setFriendsLoading(false)
@@ -271,7 +278,7 @@ export function ChatPage(): JSX.Element {
     return () => {
       cancelled = true
     }
-  }, [api, myCode, toast])
+  }, [api, myCode, toast, friendsNonce])
 
   // Connect while the Chat page is open; disconnect on leave.
   useEffect(() => {
@@ -454,6 +461,18 @@ export function ChatPage(): JSX.Element {
       {friendsLoading ? (
         <div className="panel chat-panel">
           <Spinner label="Loading friends" />
+        </div>
+      ) : friendsError ? (
+        <div className="panel chat-panel">
+          <div className="inline-error" role="alert">
+            <span>{friendsError}</span>
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={() => setFriendsNonce((value) => value + 1)}
+            >
+              Retry
+            </button>
+          </div>
         </div>
       ) : friends.length === 0 ? (
         <div className="empty-state">

@@ -5,9 +5,13 @@ import { Icon } from './Icons'
 
 export const Toasts = memo(function Toasts({ toasts }: { toasts: Toast[] }): JSX.Element {
   return (
-    <div className="toasts" aria-live="polite">
+    <div className="toasts">
       {toasts.map((toast) => (
-        <div key={toast.id} className={`toast toast-${toast.kind}`}>
+        <div
+          key={toast.id}
+          className={`toast toast-${toast.kind}`}
+          role={toast.kind === 'error' ? 'alert' : 'status'}
+        >
           <span className="toast-icon">
             <Icon name={toast.kind === 'success' ? 'check' : toast.kind === 'error' ? 'info' : 'sparkles'} size={15} />
           </span>
@@ -40,7 +44,11 @@ export const ProgressDock = memo(
     if (!progress) return null
     const percent = progressPercent(progress)
     return (
-      <div className={`progress-dock ${progress.done ? 'done' : ''} ${progress.error ? 'failed' : ''}`}>
+      <div
+        className={`progress-dock ${progress.done ? 'done' : ''} ${progress.error ? 'failed' : ''}`}
+        role="status"
+        aria-atomic="false"
+      >
         <div className="progress-head">
           <span className="progress-label">
             {progress.error ? (
@@ -67,11 +75,13 @@ export const ProgressDock = memo(
 export function Switch({
   checked,
   onChange,
-  label
+  label,
+  disabled = false
 }: {
   checked: boolean
   onChange: (value: boolean) => void
   label?: string
+  disabled?: boolean
 }): JSX.Element {
   return (
     <button
@@ -79,6 +89,7 @@ export function Switch({
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       className={`switch ${checked ? 'on' : ''}`}
       onClick={() => onChange(!checked)}
     >

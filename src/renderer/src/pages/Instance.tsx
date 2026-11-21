@@ -1,4 +1,4 @@
-import { Activity, memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { Activity, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type {
   GameUiOptions,
   GameUiSnapshot,
@@ -16,13 +16,28 @@ import { errorMessage, formatBytes, formatPlaytime, formatRelative, useApp, type
 import { Icon } from '../components/Icons'
 import { EmptyState, Spinner, Switch } from '../components/Feedback'
 import { isInstanceRunning } from './instance-state'
+import { applicablePackMods } from './pack-state'
+import { invalidatePackStatus, usePackRows } from './pack-status'
 
 type Tab = 'overview' | 'mods' | 'performance' | 'logs'
 type ModsTabApp = Pick<AppContextValue, 'detail' | 'api' | 'reloadDetail' | 'refresh' | 'toast' | 'gameRunning' | 'confirm'>
 
 export function InstancePage(): JSX.Element {
-  const { detail, activeInstance, navigate, launch, stop, gameRunning, launchState, api, refresh, reloadDetail, toast, boot, confirm } =
-    useApp()
+  const {
+    detail,
+    activeInstance,
+    navigate,
+    launch,
+    stop,
+    gameRunning,
+    launchState,
+    api,
+    refresh,
+    reloadDetail,
+    toast,
+    boot,
+    confirm
+  } = useApp()
   const [tab, setTab] = useState<Tab>('overview')
   // Mount on first open, then keep the body's DOM/state and hide its effects.
   const [visited, setVisited] = useState<ReadonlySet<Tab>>(() => new Set<Tab>(['overview']))
@@ -165,7 +180,7 @@ const Overview = memo(function Overview({
   refresh: () => Promise<void>
   toast: (message: string, kind?: 'info' | 'success' | 'error') => void
 }): JSX.Element {
-  const { boot, api, java, settings, gameRunning, activeInstance } = useApp()
+  const { boot, api, java, settings, gameRunning, activeInstance, hardware } = useApp()
   const [busy, setBusy] = useState<string | null>(null)
   const [memory, setMemory] = useState(instance.memoryMb)
   const [name, setName] = useState(instance.name)
@@ -182,16 +197,36 @@ const Overview = memo(function Overview({
   }, [instance.memoryMb])
   const isServer = instance.kind === 'server'
   const running = Boolean(activeInstance?.running && gameRunning)
+  const packs = useMemo(() => packsFor(instance.kind), [instance.kind])
+  const packRows = usePackRows(api, instance.id, packs, detail.mods, instance.packs, hardware.gpuVendor)
 
   const applyPack = async (pack: PackDefinition): Promise<void> => {
     setBusy(pack.id)
     try {
       const result = await api.applyPack(instance.id, pack.id)
-      if (result.result.installed.length) toast(`${pack.name}: ${result.result.installed.length} installed`, 'success')
-      else if (result.result.skipped.length) toast(`${pack.name}: already up to date`)
-      else toast(`${pack.name}: no compatible releases for ${instance.mcVersion}`, 'error')
+      const installed = result.result.installed.length
+      // GPU-gated members carry an `error` reason; only count genuine
+      // version-unavailable members in the Minecraft-version message.
+      const unavailable = result.statuses.filter(
+        (status) => status.state === 'unsupported' && !status.error
+      ).length
+      const lookupFailed = result.statuses.filter((status) => status.state === 'failed').length
+      if (installed) toast(`${pack.name}: ${installed} installed`, 'success')
+      if (unavailable) {
+        toast(
+          `${pack.name}: ${unavailable} unavailable for ${instance.mcVersion}`,
+          installed ? 'info' : 'error'
+        )
+      } else if (!installed && lookupFailed) {
+        toast(`${pack.name}: could not check compatibility`, 'error')
+      } else if (!installed && result.result.skipped.length) {
+        toast(`${pack.name}: already up to date`)
+      } else if (!installed) {
+        toast(`${pack.name}: no compatible releases for ${instance.mcVersion}`, 'error')
+      }
       const failed = result.result.failed[0]
       if (failed) toast(`${failed.name}: ${failed.error}`, 'error')
+      invalidatePackStatus(instance.id, pack.id)
       await reloadDetail()
       await refresh()
     } catch (error) {
@@ -270,9 +305,8 @@ const Overview = memo(function Overview({
             <span className="panel-hint">Version-matched · deduplicated</span>
           </div>
           <div className="pack-stack">
-            {packsFor(instance.kind).map((pack) => {
-              const installed = detail.mods.filter((mod) => pack.mods.some((entry) => entry.slug === mod.slug))
-              const enabled = instance.packs.includes(pack.id)
+            {packRows.map(({ pack, enabled, summary }) => {
+              const applicable = applicablePackMods(pack, hardware.gpuVendor)
               return (
                 <div key={pack.id} className="pack-row" style={{ '--pack': pack.color } as CSSProperties}>
                   <span className="pack-row-mark">
@@ -294,11 +328,16 @@ const Overview = memo(function Overview({
                   <div className="pack-row-copy">
                     <div className="pack-row-title">
                       <strong>{pack.name}</strong>
-                      {enabled && <span className="badge badge-violet">Active</span>}
+                      {summary.state === 'active' && <span className="badge badge-violet">Active</span>}
+                      {summary.state === 'partial' && <span className="badge badge-warn">Partial</span>}
+                      {summary.state === 'installed' && <span className="badge">Installed</span>}
+                      {summary.state === 'pending' && <span className="badge badge-warn">Not installed</span>}
+                      {summary.state === 'unavailable' && <span className="badge badge-warn">Unavailable</span>}
+                      {summary.state === 'checking' && <span className="badge">Checking</span>}
                     </div>
                     <span>{pack.tagline}</span>
                     <div className="pack-members">
-                      {pack.mods.slice(0, 5).map((mod) => {
+                      {applicable.slice(0, 5).map((mod) => {
                         const present = detail.mods.some((item) => item.slug === mod.slug)
                         return (
                           <span key={mod.slug} className={`mini-mod ${present ? 'on' : ''}`}>
@@ -306,12 +345,12 @@ const Overview = memo(function Overview({
                           </span>
                         )
                       })}
-                      {pack.mods.length > 5 && <span className="mini-mod muted">+{pack.mods.length - 5}</span>}
+                      {applicable.length > 5 && <span className="mini-mod muted">+{applicable.length - 5}</span>}
                     </div>
                   </div>
                   <div className="pack-row-side">
                     <span className="pack-count">
-                      {installed.length}/{pack.mods.length}
+                      {summary.installed}/{summary.total}
                     </span>
                     <button
                       className="btn btn-soft btn-sm"
@@ -368,6 +407,7 @@ const Overview = memo(function Overview({
                   checked={Boolean(instance.eulaAccepted)}
                   onChange={(value) => void saveEula(value)}
                   label="Accept the Minecraft EULA"
+                  disabled={running}
                 />
                 <span>
                   <strong>Minecraft EULA</strong>
@@ -402,6 +442,7 @@ const Overview = memo(function Overview({
               <div className="memory-control">
                 <input
                   type="range"
+                  aria-label="Heap allocation"
                   min={2048}
                   max={Math.min(16384, Math.max(4096, Math.round((boot.hardware.ramGb * 1024) / 2)))}
                   step={512}
@@ -802,6 +843,7 @@ const ModsTab = memo(function ModsTab({ navigate, ...app }: ModsTabApp & { navig
                 <Switch
                   checked={mod.enabled}
                   label={`Enable ${mod.name}`}
+                  disabled={gameRunning}
                   onChange={() => void toggle(mod.projectId || mod.filename)}
                 />
                 <button
@@ -922,6 +964,7 @@ const PerformanceTab = memo(function PerformanceTab(): JSX.Element {
   const [preset, setPreset] = useState<JvmPresetId>(detail?.instance.jvmPreset ?? 'aikar')
   const [customArgs, setCustomArgs] = useState(detail?.instance.customJvmArgs ?? '')
   const [savingArgs, setSavingArgs] = useState(false)
+  const maxMemory = Math.min(16384, Math.max(4096, Math.round((hardware.ramGb * 1024) / 2)))
   const [plan, setPlan] = useState<PerfPlan | null>(null)
   const [busy, setBusy] = useState(false)
   const [gameUi, setGameUi] = useState<GameUiSnapshot | null>(null)
@@ -1082,7 +1125,12 @@ const PerformanceTab = memo(function PerformanceTab(): JSX.Element {
                   ['quality', 'Quality', 'Visual fidelity', 'sparkles']
                 ] as const
               ).map(([id, title, sub, icon]) => (
-                <button key={id} className={`profile-card ${profile === id ? 'active' : ''}`} onClick={() => setProfile(id)}>
+                <button
+                  key={id}
+                  className={`profile-card ${profile === id ? 'active' : ''}`}
+                  aria-pressed={profile === id}
+                  onClick={() => setProfile(id)}
+                >
                   <span className="profile-icon">
                     <Icon name={icon} size={17} />
                   </span>
@@ -1098,7 +1146,15 @@ const PerformanceTab = memo(function PerformanceTab(): JSX.Element {
               <span>Heap allocation</span>
               <b>{Math.round(memory / 1024)} GB</b>
             </label>
-            <input type="range" min={2048} max={16384} step={512} value={memory} onChange={(event) => setMemory(Number(event.target.value))} />
+            <input
+              type="range"
+              aria-label="Heap allocation"
+              min={2048}
+              max={maxMemory}
+              step={512}
+              value={memory}
+              onChange={(event) => setMemory(Number(event.target.value))}
+            />
           </div>
 
           <div className="field">
@@ -1108,7 +1164,12 @@ const PerformanceTab = memo(function PerformanceTab(): JSX.Element {
             </label>
             <div className="preset-grid">
               {JVM_PRESETS.map((item) => (
-                <button key={item.id} className={`preset-card ${preset === item.id ? 'active' : ''}`} onClick={() => setPreset(item.id)}>
+                <button
+                  key={item.id}
+                  className={`preset-card ${preset === item.id ? 'active' : ''}`}
+                  aria-pressed={preset === item.id}
+                  onClick={() => setPreset(item.id)}
+                >
                   <strong>{item.name}</strong>
                   <span>{item.sub}</span>
                 </button>
@@ -1216,6 +1277,7 @@ const PerformanceTab = memo(function PerformanceTab(): JSX.Element {
                 </label>
                 <input
                   type="range"
+                  aria-label="Field of view"
                   min={30}
                   max={110}
                   step={1}
@@ -1230,6 +1292,7 @@ const PerformanceTab = memo(function PerformanceTab(): JSX.Element {
                 </label>
                 <input
                   type="range"
+                  aria-label="Brightness"
                   min={0}
                   max={1}
                   step={0.05}
@@ -1244,6 +1307,7 @@ const PerformanceTab = memo(function PerformanceTab(): JSX.Element {
                 </label>
                 <input
                   type="range"
+                  aria-label="Chat opacity"
                   min={0}
                   max={1}
                   step={0.1}
@@ -1258,6 +1322,7 @@ const PerformanceTab = memo(function PerformanceTab(): JSX.Element {
                 </label>
                 <input
                   type="range"
+                  aria-label="Screen effect scale"
                   min={0}
                   max={1}
                   step={0.1}

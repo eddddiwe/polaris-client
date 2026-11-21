@@ -215,6 +215,7 @@ export function DiscoverPage(): JSX.Element {
           <Icon name="search" size={17} />
           <input
             autoFocus
+            aria-label="Search Modrinth"
             placeholder={type === 'mod' ? 'Search mods — sodium, minimap, voice chat…' : 'Search modpacks — optimized, adventure…'}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -226,10 +227,18 @@ export function DiscoverPage(): JSX.Element {
           )}
         </div>
         <div className="segmented">
-          <button className={type === 'mod' ? 'active' : ''} onClick={() => setType('mod')}>
+          <button
+            className={type === 'mod' ? 'active' : ''}
+            aria-pressed={type === 'mod'}
+            onClick={() => setType('mod')}
+          >
             Mods
           </button>
-          <button className={type === 'modpack' ? 'active' : ''} onClick={() => setType('modpack')}>
+          <button
+            className={type === 'modpack' ? 'active' : ''}
+            aria-pressed={type === 'modpack'}
+            onClick={() => setType('modpack')}
+          >
             Modpacks
           </button>
         </div>
@@ -253,13 +262,18 @@ export function DiscoverPage(): JSX.Element {
       </div>
 
       <div className="category-chips" role="group" aria-label="Categories">
-        <button className={`chip ${categories.length === 0 ? 'active' : ''}`} onClick={() => setCategories([])}>
+        <button
+          className={`chip ${categories.length === 0 ? 'active' : ''}`}
+          aria-pressed={categories.length === 0}
+          onClick={() => setCategories([])}
+        >
           All
         </button>
         {categoryList.map((category) => (
           <button
             key={category.name}
             className={`chip ${categories.includes(category.name) ? 'active' : ''}`}
+            aria-pressed={categories.includes(category.name)}
             onClick={() => toggleCategory(category.name)}
           >
             {category.name.replace(/-/g, ' ')}

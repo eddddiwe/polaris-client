@@ -140,10 +140,18 @@ export function NewInstanceModal({
       <div className="field">
         <label>Type</label>
         <div className="segmented wide">
-          <button className={kind === 'game' ? 'active' : ''} onClick={() => chooseKind('game')}>
+          <button
+            className={kind === 'game' ? 'active' : ''}
+            aria-pressed={kind === 'game'}
+            onClick={() => chooseKind('game')}
+          >
             Game instance
           </button>
-          <button className={kind === 'server' ? 'active' : ''} onClick={() => chooseKind('server')}>
+          <button
+            className={kind === 'server' ? 'active' : ''}
+            aria-pressed={kind === 'server'}
+            onClick={() => chooseKind('server')}
+          >
             Dedicated server
           </button>
         </div>
@@ -171,10 +179,18 @@ export function NewInstanceModal({
         <div className="field">
           <label>Loader</label>
           <div className="segmented">
-            <button className={loader === 'fabric' ? 'active' : ''} onClick={() => setLoader('fabric')}>
+            <button
+              className={loader === 'fabric' ? 'active' : ''}
+              aria-pressed={loader === 'fabric'}
+              onClick={() => setLoader('fabric')}
+            >
               Fabric
             </button>
-            <button className={loader === 'vanilla' ? 'active' : ''} onClick={() => setLoader('vanilla')}>
+            <button
+              className={loader === 'vanilla' ? 'active' : ''}
+              aria-pressed={loader === 'vanilla'}
+              onClick={() => setLoader('vanilla')}
+            >
               Vanilla
             </button>
           </div>
@@ -200,6 +216,7 @@ export function NewInstanceModal({
               <button
                 key={item.id}
                 className={`profile-option ${profile === item.id ? 'active' : ''}`}
+                aria-pressed={profile === item.id}
                 onClick={() => setProfile(item.id)}
               >
                 <strong>{item.title}</strong>
@@ -221,6 +238,7 @@ export function NewInstanceModal({
           max={memoryMax}
           step={512}
           value={memory}
+          aria-label="Memory allocation"
           style={rangeFill(memory, 2048, memoryMax)}
           onChange={(event) => setMemory(Number(event.target.value))}
         />
@@ -402,8 +420,8 @@ export function AccountModal({
       )}
       {error && <div className="inline-error">{error}</div>}
       <div className="fine-print">
-        Tokens are stored locally in your Polaris data folder. Polaris never sends them anywhere except Microsoft and Mojang
-        APIs.
+        Tokens are stored locally in your Polaris data folder. The Minecraft access token is also sent to Polaris' proxy
+        service to verify ownership when you manage a public proxy or remove an account.
       </div>
     </Modal>
   )

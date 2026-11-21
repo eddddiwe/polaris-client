@@ -19,6 +19,7 @@
     "dev:web": "vite --config vite.web.config.ts",
     "build": "electron-vite build",
     "build:web": "vite build --config vite.web.config.ts",
+    "preview:web": "vite preview --config vite.web.config.ts",
     "site": "vite --config vite.site.config.ts",
     "build:site": "vite build --config vite.site.config.ts",
     "preview": "electron-vite preview",

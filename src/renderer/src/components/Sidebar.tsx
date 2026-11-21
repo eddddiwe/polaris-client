@@ -41,6 +41,7 @@ const SidebarNav = memo(function SidebarNav({
           <button
             key={item.id}
             className={active ? 'nav-item active' : 'nav-item'}
+            aria-current={active ? 'page' : undefined}
             onClick={() => onNavigate(item.id)}
             onPointerEnter={() => preloadPage(item.id)}
             onFocus={() => preloadPage(item.id)}

@@ -61,6 +61,7 @@ export function FriendsPage(): JSX.Element {
   const { api, boot, toast, openAccount, confirm } = useApp()
   const [friends, setFriends] = useState<Friend[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -73,6 +74,8 @@ export function FriendsPage(): JSX.Element {
   const pollBusy = useRef(false)
   const refreshSeq = useRef(0)
   const requestsSeq = useRef(0)
+  // A foreground failure may only replace the page before the first success.
+  const loadedRef = useRef(false)
 
   const active = boot.accounts.find((account) => account.id === boot.activeAccountId)
   const myCode = active?.friendCode ?? null
@@ -84,10 +87,14 @@ export function FriendsPage(): JSX.Element {
 
   const refresh = useCallback(async (silent = false): Promise<void> => {
     const seq = ++refreshSeq.current
+    let listed = false
     try {
       const list = await api.friendsList()
+      listed = true
       if (seq !== refreshSeq.current) return
+      loadedRef.current = true
       setFriends((current) => (samePayload(current, list) ? current : list))
+      setLoadError(null)
       const uuids = list.map((friend) => friend.uuid).filter((uuid): uuid is string => Boolean(uuid))
       if (!uuids.length) {
         setPresence(EMPTY_PRESENCE)
@@ -103,6 +110,9 @@ export function FriendsPage(): JSX.Element {
       if (seq !== refreshSeq.current) return
       setPresence(EMPTY_PRESENCE)
       setPresenceKnown(false)
+      // Only a foreground load may replace the page with an error. A 15s
+      // background poll failure must keep the cached list on screen.
+      if (!listed && !silent && !loadedRef.current) setLoadError(errorMessage(error))
       if (!silent) toast(errorMessage(error), 'error')
     } finally {
       // A silent poll can be the request that settles the initial spinner.
@@ -139,7 +149,9 @@ export function FriendsPage(): JSX.Element {
     setPendingRequests([])
     setPresence(EMPTY_PRESENCE)
     setPresenceKnown(false)
+    setLoadError(null)
     setRemoving(null)
+    loadedRef.current = false
     if (!myCode) {
       setLoading(false)
       setRequestsLoading(false)
@@ -330,7 +342,7 @@ export function FriendsPage(): JSX.Element {
             <span className="eyebrow">Pending requests</span>
             <h2>Friend requests</h2>
           </div>
-          <span className="badge badge-violet">Live</span>
+          <span className="badge badge-plain">Auto-refresh</span>
         </div>
         {requestsLoading ? (
           <Spinner label="Loading requests" />
@@ -354,6 +366,13 @@ export function FriendsPage(): JSX.Element {
         </div>
         {loading ? (
           <Spinner label="Loading friends" />
+        ) : loadError && friends.length === 0 ? (
+          <div className="inline-error" role="alert">
+            <span>{loadError}</span>
+            <button className="btn btn-ghost btn-sm" onClick={() => void refresh()}>
+              Retry
+            </button>
+          </div>
         ) : friends.length === 0 ? (
           <p className="empty-line">No friends yet. Share your code to get started.</p>
         ) : (

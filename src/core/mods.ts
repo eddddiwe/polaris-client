@@ -475,12 +475,16 @@ export class ModsService {
             versionNumber: latest?.version_number,
             projectId: project.id
           })
-        } catch {
+        } catch (error) {
+          // A failed lookup is not "no release for this version". Keep the
+          // member required so an offline check cannot mark a partial pack as
+          // complete.
           statuses.push({
             slug: mod.slug,
             name: mod.name,
             note: mod.note,
-            state: 'unsupported'
+            state: 'failed',
+            error: error instanceof Error ? error.message : String(error)
           })
         }
       }

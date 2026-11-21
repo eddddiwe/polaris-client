@@ -4,28 +4,17 @@ import { formatPlaytime, formatRelative, useApp } from '../context'
 import { Icon, PolarisMark } from '../components/Icons'
 import { EmptyState } from '../components/Feedback'
 import { canLaunchFromHome } from './homeLaunch'
+import { usePackRows } from './pack-status'
 
 // Constructing an Intl.DateTimeFormat is much pricier than using one, so build
 // it once at module scope.
 const DAY_FORMAT = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
 
-// Static marketing chips: hoisted so a progress tick does not re-allocate them.
-const SERVER_CHIPS = [
-  ['Fabric API', 'chip-violet'],
-  ['Lithium', 'chip-cyan'],
-  ['Krypton', 'chip-pink']
-]
-
-const CLIENT_CHIPS = [
-  ['Sodium', 'chip-violet'],
-  ['Lithium', 'chip-cyan'],
-  ['FerriteCore', 'chip-pink']
-]
-
 export function HomePage(): JSX.Element {
   const {
     boot,
     hardware,
+    api,
     instances,
     activeInstance,
     activeInstanceId,
@@ -42,6 +31,10 @@ export function HomePage(): JSX.Element {
 
   const active = activeInstance
   const isServer = active?.kind === 'server'
+  // The stop button must describe the process that is actually running, not
+  // whichever instance is selected in the dropdown.
+  const runningInstance = instances.find((instance) => instance.id === launchState.instanceId)
+  const runningIsServer = runningInstance?.kind === 'server'
   const mods = detail?.mods.length ?? active?.modCount ?? 0
   const account = boot.accounts.find((item) => item.id === boot.activeAccountId)
 
@@ -52,20 +45,19 @@ export function HomePage(): JSX.Element {
   const dayKey = today.toDateString()
   const dateLabel = useMemo(() => DAY_FORMAT.format(today), [dayKey])
 
-  // Installed counts drive the pack cards. A slug set per pack makes this
-  // O(installed mods) instead of O(mods x pack mods) per render.
-  const packRows = useMemo(
-    () =>
-      packsFor(active?.kind).map((pack) => {
-        const slugs = new Set(pack.mods.map((entry) => entry.slug))
-        return {
-          pack,
-          installed: detail ? detail.mods.filter((mod) => slugs.has(mod.slug)).length : 0,
-          enabled: active?.packs.includes(pack.id) ?? false
-        }
-      }),
-    [active, detail]
+  // Installed counts drive the pack cards. Membership, hardware gating and
+  // version support live in pack-state so Home and Instance cannot disagree.
+  const packs = useMemo(() => packsFor(active?.kind), [active?.kind])
+  const packRows = usePackRows(api, active?.id, packs, detail?.mods, active?.packs, hardware.gpuVendor)
+
+  // Show what is actually installed, not static marketing chips. This keeps the
+  // hero honest for Vanilla builds and partially installed packs.
+  const enabledMods = useMemo(
+    () => (detail?.mods ?? []).filter((mod) => mod.enabled),
+    [detail]
   )
+  const heroChips = enabledMods.slice(0, 2)
+  const heroExtra = Math.max(0, enabledMods.length - heroChips.length)
 
   // Stable handlers: cards and rows no longer allocate a fresh closure on every
   // tick, so memoized children (or future ones) are not invalidated needlessly.
@@ -161,7 +153,7 @@ export function HomePage(): JSX.Element {
               <span className="instance-select-mark" style={{ background: active?.accent }}>
                 {active?.name.slice(0, 1).toUpperCase()}
               </span>
-              <select value={activeInstanceId ?? ''} onChange={selectActive}>
+              <select aria-label="Active instance" value={activeInstanceId ?? ''} onChange={selectActive}>
                 {instances.map((instance) => (
                   <option key={instance.id} value={instance.id}>
                     {instance.name} · {instance.mcVersion} · {instance.loader === 'fabric' ? 'Fabric' : 'Vanilla'}
@@ -181,7 +173,7 @@ export function HomePage(): JSX.Element {
                 <Icon name={gameRunning ? 'stop' : isServer ? 'server' : 'play'} size={17} />
               )}
               {gameRunning
-                ? isServer
+                ? runningIsServer
                   ? 'Stop server'
                   : 'Stop game'
                 : launchState.status === 'preparing'
@@ -220,14 +212,16 @@ export function HomePage(): JSX.Element {
             </span>
 
           </div>
-          <div className="hero-chips">
-            {(isServer ? SERVER_CHIPS : CLIENT_CHIPS).map(([name, color]) => (
-              <span key={name} className={`chip ${color}`}>
-                {name}
-              </span>
-            ))}
-            <span className="chip">+{Math.max(0, mods - 3)}</span>
-          </div>
+          {heroChips.length > 0 && (
+            <div className="hero-chips">
+              {heroChips.map((mod) => (
+                <span key={mod.filename} className="chip chip-violet">
+                  {mod.name}
+                </span>
+              ))}
+              {heroExtra > 0 && <span className="chip">+{heroExtra}</span>}
+            </div>
+          )}
         </div>
       </section>
 
@@ -277,7 +271,30 @@ export function HomePage(): JSX.Element {
           </button>
         </div>
         <div className="pack-grid">
-          {packRows.map(({ pack, installed, enabled }) => {
+          {packRows.map(({ pack, enabled, summary }) => {
+            const { installed, total, state } = summary
+            const stateClass =
+              state === 'active'
+                ? 'on'
+                : state === 'partial' || state === 'pending' || state === 'unavailable'
+                  ? 'partial'
+                  : state === 'checking'
+                    ? 'checking'
+                    : ''
+            const stateLabel =
+              state === 'active'
+                ? 'Active'
+                : state === 'partial'
+                  ? 'Partial'
+                  : state === 'installed'
+                    ? 'Installed'
+                    : state === 'pending'
+                      ? 'Not installed'
+                      : state === 'unavailable'
+                        ? 'Unavailable'
+                        : state === 'checking'
+                          ? 'Checking'
+                          : 'Off'
             return (
               <button
                 key={pack.id}
@@ -302,16 +319,16 @@ export function HomePage(): JSX.Element {
                       size={19}
                     />
                   </span>
-                  <span className={`pack-state ${enabled ? 'on' : ''}`}>{enabled ? 'Active' : 'Off'}</span>
+                  <span className={`pack-state ${stateClass}`}>{stateLabel}</span>
                 </div>
                 <strong>{pack.name}</strong>
                 <p>{pack.tagline}</p>
                 <div className="pack-progress">
                   <span>
-                    <i style={{ width: `${pack.mods.length ? (installed / pack.mods.length) * 100 : 0}%` }} />
+                    <i style={{ width: `${total ? (installed / total) * 100 : 0}%` }} />
                   </span>
                   <small>
-                    {installed}/{pack.mods.length}
+                    {installed}/{total}
                   </small>
                 </div>
               </button>

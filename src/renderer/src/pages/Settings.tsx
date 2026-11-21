@@ -159,9 +159,10 @@ export function SettingsPage(): JSX.Element {
 
   const removeAccount = async (id: string, name: string): Promise<void> => {
     const confirmed = await confirm({
-      title: 'Sign out?',
+      title: 'Remove account?',
       message: `${name} will be removed from this launcher. Cached Minecraft data stays on disk. Polaris will also try to delete this account's public proxy addresses.`,
-      confirmLabel: 'Sign out'
+      confirmLabel: 'Remove account',
+      danger: true
     })
     if (!confirmed) return
     try {
@@ -255,8 +256,8 @@ export function SettingsPage(): JSX.Element {
             ))}
           </div>
           <div className="fine-print">
-            Microsoft tokens are stored locally in <code>accounts.json</code>. Polaris does not ship an OAuth client ID; add
-            your own below.
+            Microsoft tokens are stored locally in <code>accounts.json</code>. The Minecraft access token is also sent to
+            Polaris' proxy service to verify ownership when you manage a public proxy or remove an account.
           </div>
         </section>
         )}
@@ -272,11 +273,18 @@ export function SettingsPage(): JSX.Element {
               <button className="btn btn-ghost btn-sm" onClick={() => void rescan()}>
                 <Icon name="refresh" size={14} /> Rescan
               </button>
-              <select className="java-version-select" value={javaVersion} onChange={(e) => setJavaVersion(Number(e.target.value))} disabled={downloadingJava}>
+              <select
+                className="java-version-select"
+                aria-label="Java version to download"
+                value={javaVersion}
+                onChange={(e) => setJavaVersion(Number(e.target.value))}
+                disabled={downloadingJava}
+              >
                 <option value={8}>Java 8</option>
                 <option value={16}>Java 16</option>
                 <option value={17}>Java 17</option>
                 <option value={21}>Java 21</option>
+                <option value={25}>Java 25</option>
               </select>
               <button className="btn btn-soft btn-sm" onClick={() => void downloadJava()} disabled={downloadingJava}>
                 {downloadingJava ? <span className="spinner spinner-sm" /> : <Icon name="download" size={14} />} Download
@@ -298,6 +306,7 @@ export function SettingsPage(): JSX.Element {
                 <button
                   key={entry.path}
                   className={`setting-row java-row ${selected ? 'selected' : ''}`}
+                  aria-pressed={selected}
                   onClick={() => void setSetting({ javaPath: entry.path })}
                 >
                   <span className="hw-icon">
@@ -529,6 +538,7 @@ export function SettingsPage(): JSX.Element {
               </label>
               <div className="wallpaper-url-row">
                 <input
+                  aria-label="Wallpaper URL"
                   value={wallpaperUrl}
                   placeholder="https://example.com/nebula.gif"
                   onChange={(event) => setWallpaperUrl(event.target.value)}
@@ -551,6 +561,7 @@ export function SettingsPage(): JSX.Element {
               </label>
               <input
                 type="range"
+                aria-label="Wallpaper dim"
                 min={0}
                 max={90}
                 step={5}
@@ -570,6 +581,7 @@ export function SettingsPage(): JSX.Element {
               </label>
               <input
                 type="range"
+                aria-label="Wallpaper blur"
                 min={0}
                 max={30}
                 step={1}

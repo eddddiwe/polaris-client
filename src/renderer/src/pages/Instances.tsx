@@ -93,7 +93,10 @@ export function InstancesPage(): JSX.Element {
       toast(`Imported modpack: ${instance.name} (${instance.mcVersion})`)
       await refresh()
     } catch (err) {
-      toast('Failed to import .mrpack: ' + (err instanceof Error ? err.message : 'unknown error'))
+      // Canceling the native file picker is not an import failure. IPC rejects
+      // with a wrapped prefix, so compare the stripped message.
+      if (errorMessage(err) === 'No file selected') return
+      toast('Failed to import .mrpack: ' + errorMessage(err), 'error')
     } finally {
       setImporting(false)
     }
@@ -136,7 +139,12 @@ export function InstancesPage(): JSX.Element {
       <div className="page-toolbar">
         <div className="search-field compact">
           <Icon name="search" size={15} />
-          <input placeholder="Filter instances" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input
+            aria-label="Filter instances"
+            placeholder="Filter instances"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
         </div>
         <div className="page-toolbar-meta">
           <span>{filtered.length} of {instances.length} instances</span>

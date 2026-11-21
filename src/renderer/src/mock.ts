@@ -665,7 +665,7 @@ export function createMockApi(): Window['polaris'] {
   }
 
   const snapshot = (): Bootstrap => ({
-    appVersion: '0.3.0',
+    appVersion: '0.4.8',
     settings,
     instances: instances.map((instance) => ({ ...instance, running: launchState.instanceId === instance.id && launchState.status === 'running' })),
     accounts: accounts.accounts,
@@ -1002,8 +1002,8 @@ export function createMockApi(): Window['polaris'] {
       if (action === 'accept') return [{ code: friendCode, name: friendCode, createdAt: Date.now() }]
       return []
     },
-    checkForUpdates: async () => ({ hasUpdate: false, currentVersion: '0.3.0', latestVersion: '0.3.0', downloadUrl: '', publishedAt: new Date().toISOString() }),
-    installUpdate: async () => ({ status: 'up-to-date', version: '0.3.0' }),
+    checkForUpdates: async () => ({ hasUpdate: false, currentVersion: '0.4.8', latestVersion: '0.4.8', downloadUrl: '', publishedAt: new Date().toISOString() }),
+    installUpdate: async () => ({ status: 'up-to-date', version: '0.4.8' }),
     importMrpack: async () => {
       const created: InstanceSummary = {
         ...baseInstance(
