@@ -248,9 +248,31 @@ The authoritative pieces:
 | `website/relay/lib.mjs` | Resolves targets, rejects private/reserved/self addresses, pins literals |
 
 Proxy ownership is bound to a Minecraft UUID that the Worker verifies against
-Mojang's profile endpoint, not to a self-registered friend code. The launcher
+a live Minecraft identity, not to a self-registered friend code. The launcher
 sends its current Minecraft access token once per process to
-`POST /v1/proxies/verify`; the Worker stores only the verified UUID. The
+`POST /v1/proxies/verify`; the Worker verifies the Mojang-signed JWT locally
+against the Minecraft authentication public keys and stores the verified UUID.
+Cloudflare's egress is rejected by `api.minecraftservices.com`, so the public
+keys are cached in KV under `mc:authkeys`. Seed or refresh that key from a host
+that can reach `https://api.minecraftservices.com/publickeys`:
+
+```sh
+curl -fsS https://api.minecraftservices.com/publickeys \
+  | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.stringify(JSON.parse(s).authenticationKeys.map(k=>k.publicKey))))' \
+  > mc-authkeys.json
+node -e 'const k=require("./mc-authkeys.json"); if (!Array.isArray(k) || k.length === 0) throw new Error("empty key set")'
+
+# Wrangler 2.x (older installs):
+npx wrangler kv:key put mc:authkeys --namespace-id=<FRIENDS_ID> --path mc-authkeys.json
+
+# Wrangler 3+ (KV writes default to local unless --remote is passed):
+npx wrangler kv key put mc:authkeys --namespace-id=<FRIENDS_ID> --path=mc-authkeys.json --remote
+```
+
+The value is a JSON array of base64 SPKI strings; the raw
+`{"authenticationKeys":[{"publicKey":"..."}]}` response is also accepted. Do
+not set a TTL. Refresh the entry when Mojang rotates the authentication keys;
+the Worker treats a non-empty cache as the trust anchor. The
 `ProxyRegistry` Durable Object serializes claims, deletes, per-owner limits and
 the global 2,000-route cap, so two accounts cannot claim the same name and a
 failed index write cannot orphan a route. The relay feed requires the Worker

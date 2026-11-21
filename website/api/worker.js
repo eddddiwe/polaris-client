@@ -286,7 +286,144 @@ function publicProxy(record) {
   }
 }
 
+const MC_AUTH_KEYS_CACHE = 'mc:authkeys'
+const MC_AUTH_KEYS_MAX = 8
 
+/** Accept the legacy string array and the raw publickeys response shape. */
+function normalizeAuthKeys(value) {
+  const source = Array.isArray(value)
+    ? value
+    : Array.isArray(value?.authenticationKeys)
+      ? value.authenticationKeys
+      : Array.isArray(value?.keys)
+        ? value.keys
+        : []
+  return source
+    .map((entry) =>
+      typeof entry === 'string'
+        ? entry.trim()
+        : typeof entry?.publicKey === 'string'
+          ? entry.publicKey.trim()
+          : ''
+    )
+    .filter(Boolean)
+    .slice(0, MC_AUTH_KEYS_MAX)
+}
+
+function base64Bytes(value) {
+  const binary = atob(String(value))
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+  return bytes
+}
+
+function base64UrlBytes(value) {
+  const base64 = String(value).replace(/-/g, '+').replace(/_/g, '/')
+  return base64Bytes(base64 + '='.repeat((4 - (base64.length % 4)) % 4))
+}
+
+function decodeJwtPart(value) {
+  return JSON.parse(new TextDecoder().decode(base64UrlBytes(value)))
+}
+
+/**
+ * The Minecraft access token is a Microsoft-signed JWT containing the verified
+ * Minecraft profile. Validating it locally avoids calling the profile endpoint,
+ * which rejects requests from Cloudflare's datacenter ranges.
+ */
+export async function verifyMinecraftToken(token, publicKeys, now = Date.now()) {
+  const parts = String(token || '').split('.')
+  if (parts.length !== 3) return { ok: false, reason: 'invalid' }
+
+  let header
+  let payload
+  try {
+    header = decodeJwtPart(parts[0])
+    payload = decodeJwtPart(parts[1])
+  } catch {
+    return { ok: false, reason: 'invalid' }
+  }
+
+  if (header?.alg !== 'RS256') return { ok: false, reason: 'invalid' }
+  if (payload?.iss !== 'authentication') return { ok: false, reason: 'invalid' }
+
+  const expiry = payload?.exp
+  if (typeof expiry !== 'number' || !Number.isFinite(expiry) || expiry * 1000 < now - 60_000) {
+    return { ok: false, reason: 'expired' }
+  }
+  const notBefore = payload?.nbf
+  if (typeof notBefore === 'number' && notBefore * 1000 > now + 60_000) {
+    return { ok: false, reason: 'invalid' }
+  }
+
+  const uuid = normalizeUuid(payload?.profiles?.mc)
+  if (!uuid) return { ok: false, reason: 'invalid' }
+
+  let signature
+  try {
+    signature = base64UrlBytes(parts[2])
+  } catch {
+    return { ok: false, reason: 'invalid' }
+  }
+
+  const mcProfile = Array.isArray(payload?.pfd)
+    ? payload.pfd.find((entry) => entry?.type === 'mc' && normalizeUuid(entry?.id) === uuid)
+    : null
+  const name = typeof mcProfile?.name === 'string' ? mcProfile.name : undefined
+
+  const data = new TextEncoder().encode(`${parts[0]}.${parts[1]}`)
+  let imported = 0
+  for (const publicKey of publicKeys) {
+    try {
+      const key = await crypto.subtle.importKey(
+        'spki',
+        base64Bytes(publicKey),
+        { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+        false,
+        ['verify']
+      )
+      imported += 1
+      if (await crypto.subtle.verify({ name: 'RSASSA-PKCS1-v1_5' }, key, signature, data)) {
+        return { ok: true, uuid, name }
+      }
+    } catch {
+      // Try the next authentication key.
+    }
+  }
+  if (imported === 0) return { ok: false, reason: 'keys' }
+  return { ok: false, reason: 'signature' }
+}
+
+// Cloudflare's egress is rejected by api.minecraftservices.com, so the KV
+// cache is seeded out-of-band from a host that can reach the public keys.
+// The fetch below remains a fallback for runtimes where it is reachable.
+async function loadMinecraftAuthKeys(kv) {
+  const cached = await kv.get(MC_AUTH_KEYS_CACHE)
+  if (cached) {
+    try {
+      const keys = normalizeAuthKeys(JSON.parse(cached))
+      if (keys.length > 0) return keys
+    } catch {
+      // Refresh a corrupt cache below.
+    }
+  }
+
+  const response = await fetch('https://api.minecraftservices.com/publickeys', {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(8000)
+  })
+  if (!response.ok) throw new Error(`Minecraft authentication keys are unavailable (${response.status})`)
+  const keys = normalizeAuthKeys(await response.json())
+  if (keys.length === 0) throw new Error('Minecraft authentication keys are invalid')
+  try {
+    // No TTL: Cloudflare cannot refresh this cache, so an expiring trust
+    // anchor would turn a key rotation into an outage.
+    await kv.put(MC_AUTH_KEYS_CACHE, JSON.stringify(keys))
+  } catch {
+    // The fetched keys are still usable even if the cache write fails.
+  }
+  return keys
+}
 
 // Bidi and zero-width controls can visually reorder text ("trojan source")
 // and have no place in a chat message or display name.
@@ -1084,27 +1221,22 @@ export default {
         const body = await readJson(request)
         const token = typeof body.token === 'string' ? body.token.trim() : ''
         if (!token || token.length > 4096) return fail(400, 'Invalid Minecraft token')
-        let profile
+
+        let keys
         try {
-          const response = await fetch('https://api.minecraftservices.com/minecraft/profile', {
-            headers: { Authorization: `Bearer ${token}` },
-            signal: AbortSignal.timeout(8000)
-          })
-          if (response.status === 401 || response.status === 403) {
-            return fail(401, 'Minecraft session is not valid. Sign in again.')
-          }
-          if (response.status === 404) {
-            return fail(403, 'This Microsoft account does not own Minecraft: Java Edition.')
-          }
-          if (!response.ok) {
-            return fail(503, 'Minecraft verification is unavailable. Try again.')
-          }
-          profile = await response.json()
+          keys = await loadMinecraftAuthKeys(kv)
         } catch {
           return fail(503, 'Minecraft verification is unavailable. Try again.')
         }
-        const uuid = normalizeUuid(profile?.id)
-        if (!uuid) return fail(502, 'Minecraft verification returned an invalid profile.')
+        const verified = await verifyMinecraftToken(token, keys)
+        if (!verified.ok) {
+          if (verified.reason === 'keys') {
+            return fail(503, 'Minecraft verification is unavailable. Try again.')
+          }
+          return fail(401, 'Minecraft session is not valid. Sign in again.')
+        }
+
+        const uuid = verified.uuid
         if (proxyOwnerUuid && proxyOwnerUuid !== uuid) {
           return fail(409, 'This Polaris account is already linked to a different Minecraft account.')
         }
@@ -1112,6 +1244,7 @@ export default {
           `friend:${auth.code}`,
           JSON.stringify({
             ...(auth.info || {}),
+            ...(verified.name ? { name: verified.name } : {}),
             proxyUuid: uuid,
             proxyVerifiedAt: Date.now()
           })

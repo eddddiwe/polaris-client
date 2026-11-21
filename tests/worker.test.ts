@@ -641,8 +641,50 @@ function markVerified(code: string, uuid: string): void {
   )
 }
 
+let verifyPrivateKey: CryptoKey
+let verifyPublicKey: string
+
+async function signMinecraftToken(mcUuid: string): Promise<string> {
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'test' })).toString('base64url')
+  const payload = Buffer.from(
+    JSON.stringify({
+      iss: 'authentication',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      nbf: Math.floor(Date.now() / 1000) - 60,
+      profiles: { mc: mcUuid },
+      pfd: [{ type: 'mc', id: mcUuid, name: 'Verify User' }]
+    })
+  ).toString('base64url')
+  const signature = await crypto.subtle.sign(
+    'RSASSA-PKCS1-v1_5',
+    verifyPrivateKey,
+    new TextEncoder().encode(`${header}.${payload}`)
+  )
+  return `${header}.${payload}.${Buffer.from(signature).toString('base64url')}`
+}
+
+function authKeysResponse(): Response {
+  return new Response(JSON.stringify({ authenticationKeys: [{ publicKey: verifyPublicKey }] }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' }
+  })
+}
+
 describe('Polaris Worker proxies', () => {
   beforeAll(async () => {
+    const pair = (await crypto.subtle.generateKey(
+      {
+        name: 'RSASSA-PKCS1-v1_5',
+        modulusLength: 2048,
+        publicExponent: new Uint8Array([1, 0, 1]),
+        hash: 'SHA-256'
+      },
+      true,
+      ['sign', 'verify']
+    )) as CryptoKeyPair
+    verifyPrivateKey = pair.privateKey
+    verifyPublicKey = Buffer.from(await crypto.subtle.exportKey('spki', pair.publicKey)).toString('base64')
+
     await register(PROXY_USER, PROXY_SECRET, 'Proxy User', PROXY_UUID)
     markVerified(PROXY_USER, PROXY_UUID)
     await register(OTHER_USER, OTHER_SECRET, 'Other User', OTHER_UUID)
@@ -655,6 +697,7 @@ describe('Polaris Worker proxies', () => {
     // Routes live in the Durable Object, not the friend KV. Reset them so one
     // test cannot affect the five-route limit or the relay snapshot.
     proxyStorage.values.clear()
+    kv.values.delete('mc:authkeys')
     // A fresh relay heartbeat is what makes the feature "ready".
     kv.values.set('relay:heartbeat', JSON.stringify({ at: Date.now() }))
   })
@@ -687,28 +730,20 @@ describe('Polaris Worker proxies', () => {
   })
 
   it('verifies a live Minecraft profile and preserves it on re-registration', async () => {
-    const profileId = '99999999999999999999999999999999'
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ id: profileId, name: 'Verify User' }), { status: 200 })
-      )
-    )
+    const profileId = '99999999-9999-9999-9999-999999999999'
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(authKeysResponse()))
 
     const verified = await call('/v1/proxies/verify', {
       method: 'POST',
       code: VERIFY_USER,
       secret: VERIFY_SECRET,
-      body: { token: 'minecraft-access-token' }
+      body: { token: await signMinecraftToken(profileId) }
     })
     expect(verified.status).toBe(200)
-    expect(await verified.json()).toEqual({
-      verified: true,
-      uuid: '99999999-9999-9999-9999-999999999999'
-    })
+    expect(await verified.json()).toEqual({ verified: true, uuid: profileId })
 
     const stored = JSON.parse(kv.values.get(`friend:${VERIFY_USER}`) || '{}')
-    expect(stored.proxyUuid).toBe('99999999-9999-9999-9999-999999999999')
+    expect(stored.proxyUuid).toBe(profileId)
 
     // Signing in again calls friends/register. It must not drop proxyUuid.
     await register(VERIFY_USER, VERIFY_SECRET, 'Verify User', VERIFY_UUID)
@@ -716,26 +751,18 @@ describe('Polaris Worker proxies', () => {
     expect(list.status).toBe(200)
 
     // The same account cannot silently switch to a different Minecraft UUID.
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({ id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', name: 'Other Profile' }),
-          { status: 200 }
-        )
-      )
-    )
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(authKeysResponse()))
     const switched = await call('/v1/proxies/verify', {
       method: 'POST',
       code: VERIFY_USER,
       secret: VERIFY_SECRET,
-      body: { token: 'different-token' }
+      body: { token: await signMinecraftToken('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') }
     })
     expect(switched.status).toBe(409)
   })
 
   it('rejects an invalid Minecraft token', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 401 })))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(authKeysResponse()))
     const response = await call('/v1/proxies/verify', {
       method: 'POST',
       code: UNVERIFIED_USER,
@@ -746,7 +773,48 @@ describe('Polaris Worker proxies', () => {
     expect((await response.json()).error).toMatch(/not valid/i)
   })
 
-  it('does not report a Mojang outage as an invalid session', async () => {
+  it('rejects a malformed signature as a session error, not a server error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(authKeysResponse()))
+    const valid = await signMinecraftToken('99999999-9999-9999-9999-999999999999')
+    const malformed = `${valid.split('.').slice(0, 2).join('.')}.!!!`
+    const response = await call('/v1/proxies/verify', {
+      method: 'POST',
+      code: UNVERIFIED_USER,
+      secret: UNVERIFIED_SECRET,
+      body: { token: malformed }
+    })
+    expect(response.status).toBe(401)
+  })
+
+  it('accepts the raw publickeys cache shape', async () => {
+    kv.values.set(
+      'mc:authkeys',
+      JSON.stringify({ authenticationKeys: [{ publicKey: verifyPublicKey }] })
+    )
+    const response = await call('/v1/proxies/verify', {
+      method: 'POST',
+      code: VERIFY_USER,
+      secret: VERIFY_SECRET,
+      body: { token: await signMinecraftToken('99999999-9999-9999-9999-999999999999') }
+    })
+    expect(response.status).toBe(200)
+  })
+
+  it('reports unusable cached keys as an outage, not a bad session', async () => {
+    kv.values.set('mc:authkeys', JSON.stringify([123]))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 403 })))
+    const response = await call('/v1/proxies/verify', {
+      method: 'POST',
+      code: UNVERIFIED_USER,
+      secret: UNVERIFIED_SECRET,
+      body: { token: 'anything' }
+    })
+    expect(response.status).toBe(503)
+    expect((await response.json()).error).toMatch(/unavailable/i)
+  })
+
+  it('does not report a key-service outage as an invalid session', async () => {
+    kv.values.delete('mc:authkeys')
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 500 })))
     const response = await call('/v1/proxies/verify', {
       method: 'POST',
