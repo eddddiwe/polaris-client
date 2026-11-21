@@ -66,7 +66,6 @@ const PROXY_DOMAIN = 'embermc.site'
 const PROXY_MAX_ROUTES = 5
 const HOSTED_MAX_ROUTES = 3
 const MAX_TOTAL_ROUTES = 2000
-const RELAY_HEARTBEAT_TTL_SECONDS = 120
 const RELAY_HEARTBEAT_FRESH_MS = 90_000
 const PROXY_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{1,22}[a-z0-9])$/
 // Hosted servers are reached through an SSH reverse tunnel. The relay owns the
@@ -205,40 +204,69 @@ async function isRelayRequest(request, env) {
 }
 
 /**
- * "Ready" means the relay has synchronised recently, not merely that a secret
- * exists. A dead relay must not accept new addresses that cannot connect.
+ * The relay heartbeat and busy-port list live in the Registry Durable Object.
+ * A normal KV key would exceed the free daily write limit at a 15-second
+ * heartbeat. The Worker still accepts an older KV heartbeat as a fallback so a
+ * rolling deploy does not briefly mark the relay offline.
  */
-async function relayReady(kv, env) {
-  if (!relaySecret(env)) return false
-  const raw = await kv.get('relay:heartbeat')
-  if (!raw) return false
-  try {
-    const data = JSON.parse(raw)
-    return Date.now() - Number(data?.at || 0) < RELAY_HEARTBEAT_FRESH_MS
-  } catch {
-    return false
+async function relayStatus(kv, env) {
+  if (!relaySecret(env)) return { ready: false, busyPorts: [] }
+  const registry = proxyRegistry(env)
+  if (registry) {
+    try {
+      const response = await registry.fetch('https://proxy.internal/relay-status')
+      if (response.ok) {
+        const data = await response.json()
+        const at = Number(data?.at || 0)
+        if (at > 0) {
+          return {
+            ready: Date.now() - at < RELAY_HEARTBEAT_FRESH_MS,
+            busyPorts: Array.isArray(data?.busyPorts)
+              ? data.busyPorts.filter(
+                  (port) =>
+                    Number.isInteger(port) &&
+                    port >= HOSTED_PORT_MIN &&
+                    port <= HOSTED_PORT_MAX
+                )
+              : []
+          }
+        }
+      }
+    } catch {
+      // Fall through to the legacy KV heartbeat.
+    }
   }
-}
 
-/**
- * The relay probes unassigned tunnel ports and reports listeners it can still
- * reach. Never allocate one of those: a deleted route's SSH session may still
- * be bound until the relay reaps it.
- */
-async function relayBusyPorts(kv) {
-  const raw = await kv.get('relay:busyPorts')
-  if (!raw) return []
+  let ready = false
   try {
-    const data = JSON.parse(raw)
-    if (!Array.isArray(data?.ports)) return []
-    if (Date.now() - Number(data?.at || 0) > RELAY_HEARTBEAT_FRESH_MS) return []
-    return data.ports.filter(
-      (port) =>
-        Number.isInteger(port) && port >= HOSTED_PORT_MIN && port <= HOSTED_PORT_MAX
-    )
+    const raw = await kv.get('relay:heartbeat')
+    if (raw) {
+      const data = JSON.parse(raw)
+      ready = Date.now() - Number(data?.at || 0) < RELAY_HEARTBEAT_FRESH_MS
+    }
   } catch {
-    return []
+    ready = false
   }
+  if (!ready) return { ready: false, busyPorts: [] }
+
+  let busyPorts = []
+  try {
+    const raw = await kv.get('relay:busyPorts')
+    if (raw) {
+      const data = JSON.parse(raw)
+      busyPorts = Array.isArray(data?.ports)
+        ? data.ports.filter(
+            (port) =>
+              Number.isInteger(port) &&
+              port >= HOSTED_PORT_MIN &&
+              port <= HOSTED_PORT_MAX
+          )
+        : []
+    }
+  } catch {
+    busyPorts = []
+  }
+  return { ready, busyPorts }
 }
 
 function normalizeProxyName(value) {
@@ -1048,14 +1076,14 @@ export default {
               )
             ].slice(0, 100)
           : []
-        await kv.put('relay:heartbeat', JSON.stringify({ at: Date.now() }), {
-          expirationTtl: RELAY_HEARTBEAT_TTL_SECONDS
+        const registry = proxyRegistry(env)
+        if (!registry) return fail(503, 'Proxy service is not configured')
+        const response = await registry.fetch('https://proxy.internal/heartbeat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ busyPorts })
         })
-        await kv.put(
-          'relay:busyPorts',
-          JSON.stringify({ at: Date.now(), ports: busyPorts }),
-          { expirationTtl: RELAY_HEARTBEAT_TTL_SECONDS }
-        )
+        if (!response.ok) return fail(502, 'Proxy registry is unavailable')
         return json({ ok: true })
       }
 
@@ -1374,7 +1402,7 @@ export default {
         const result = await response.json()
         return json({
           routes: Array.isArray(result.routes) ? result.routes : [],
-          relayReady: await relayReady(kv, env)
+          relayReady: (await relayStatus(kv, env)).ready
         })
       }
 
@@ -1382,7 +1410,8 @@ export default {
         limitOrThrow(request, 'proxy-create', 20, 60 * 60 * 1000)
         // Do not hand out an address that cannot route yet. A configured
         // secret is not enough: the relay must have sent a fresh heartbeat.
-        if (!(await relayReady(kv, env))) {
+        const relay = await relayStatus(kv, env)
+        if (!relay.ready) {
           return fail(503, 'The relay is not online yet.')
         }
         const body = await readJson(request)
@@ -1404,7 +1433,7 @@ export default {
         }
         const registry = proxyRegistry(env)
         if (!registry) return fail(503, 'Proxy service is not configured')
-        const busyPorts = kind === 'hosted' ? await relayBusyPorts(kv) : []
+        const busyPorts = kind === 'hosted' ? relay.busyPorts : []
         const response = await registry.fetch('https://proxy.internal/claim', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1728,7 +1757,37 @@ export class ProxyRegistry {
     if (url.pathname === '/list' && request.method === 'GET') return await this.list(url)
     if (url.pathname === '/remove' && request.method === 'POST') return await this.remove(request)
     if (url.pathname === '/snapshot' && request.method === 'GET') return await this.snapshot()
+    if (url.pathname === '/heartbeat' && request.method === 'POST') return await this.heartbeat(request)
+    if (url.pathname === '/relay-status' && request.method === 'GET') return await this.relayStatus()
     return new Response('Not found', { status: 404 })
+  }
+
+  async heartbeat(request) {
+    let body
+    try {
+      body = await request.json()
+    } catch {
+      body = {}
+    }
+    const busyPorts = Array.isArray(body?.busyPorts)
+      ? [
+          ...new Set(
+            body.busyPorts.filter(
+              (port) =>
+                Number.isInteger(port) &&
+                port >= HOSTED_PORT_MIN &&
+                port <= HOSTED_PORT_MAX
+            )
+          )
+        ].slice(0, 100)
+      : []
+    await this.state.storage.put('meta:relay', { at: Date.now(), busyPorts })
+    return json({ ok: true })
+  }
+
+  async relayStatus() {
+    const value = await this.state.storage.get('meta:relay')
+    return json(value && typeof value === 'object' ? value : {})
   }
 
   async claim(request) {

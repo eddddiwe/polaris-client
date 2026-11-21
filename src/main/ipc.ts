@@ -44,6 +44,7 @@ export function registerIpc(services: AppServices): void {
       : null
   }
 
+  const registeredAccounts = new Set<string>()
   const registerFriendAccount = async (
     account: {
       code: string
@@ -51,10 +52,15 @@ export function registerIpc(services: AppServices): void {
       name: string
       uuid: string
     },
-    useLocal = true
+    useLocal = true,
+    bestEffort = false
   ): Promise<void> => {
-    if (!(await services.friends.register(account, account.name, account.uuid))) {
-      throw new Error('Could not authenticate with the Polaris API. Check your connection and try again.')
+    if (!registeredAccounts.has(account.code)) {
+      const registered = await services.friends.register(account, account.name, account.uuid)
+      if (!registered && !bestEffort) {
+        throw new Error('Could not authenticate with the Polaris API. Check your connection and try again.')
+      }
+      if (registered) registeredAccounts.add(account.code)
     }
     // Proxy calls only need the Worker-side profile. Switching the single
     // local friend cache here would overwrite the newly selected account's
@@ -178,7 +184,7 @@ export function registerIpc(services: AppServices): void {
 
   handle(IPC.proxiesList, async () => {
     const account = await proxyAccount()
-    await registerFriendAccount(account, false)
+    await registerFriendAccount(account, false, true)
     assertActiveAccount(account.id)
     return services.proxies.list(account)
   })
@@ -189,7 +195,7 @@ export function registerIpc(services: AppServices): void {
     const validation = validateProxyInput({ name, host, port })
     if (validation) throw new Error(validation)
     const account = await proxyAccount()
-    await registerFriendAccount(account, false)
+    await registerFriendAccount(account, false, true)
     assertActiveAccount(account.id)
     return services.proxies.create(account, { name, host, port })
   })
@@ -199,7 +205,7 @@ export function registerIpc(services: AppServices): void {
     // a route created before a policy change must still be removable.
     if (!PROXY_NAME_RE.test(normalized)) throw new Error('Invalid proxy name.')
     const account = await proxyAccount()
-    await registerFriendAccount(account, false)
+    await registerFriendAccount(account, false, true)
     assertActiveAccount(account.id)
     const owner = { id: account.id, code: account.code }
     // Close a locally owned SSH process before the public name disappears.
@@ -231,7 +237,7 @@ export function registerIpc(services: AppServices): void {
 
   handle(IPC.hostedCreate, async (input: CreateHostedServerInput) => {
     const account = await proxyAccount()
-    await registerFriendAccount(account, false)
+    await registerFriendAccount(account, false, true)
     assertActiveAccount(account.id)
     const result = await services.hostedCreate(account, input)
     assertActiveAccount(account.id)
@@ -242,7 +248,7 @@ export function registerIpc(services: AppServices): void {
     const normalized = normalizeProxyName(String(name ?? ''))
     if (!PROXY_NAME_RE.test(normalized)) throw new Error('Invalid proxy name.')
     const account = await proxyAccount()
-    await registerFriendAccount(account, false)
+    await registerFriendAccount(account, false, true)
     assertActiveAccount(account.id)
     const result = await services.hostedStart(account, normalized)
     assertActiveAccount(account.id)

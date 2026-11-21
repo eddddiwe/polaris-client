@@ -706,9 +706,10 @@ describe('Polaris Worker proxies', () => {
     // test cannot affect the five-route limit or the relay snapshot.
     proxyStorage.values.clear()
     kv.values.delete('mc:authkeys')
+    kv.values.delete('relay:heartbeat')
     kv.values.delete('relay:busyPorts')
     // A fresh relay heartbeat is what makes the feature "ready".
-    kv.values.set('relay:heartbeat', JSON.stringify({ at: Date.now() }))
+    proxyStorage.values.set('meta:relay', { at: Date.now(), busyPorts: [] })
   })
 
   it('requires account authentication to list or create', async () => {
@@ -1032,10 +1033,10 @@ describe('Polaris Worker proxies', () => {
   })
 
   it('skips a port the relay still reports as listening', async () => {
-    kv.values.set(
-      'relay:busyPorts',
-      JSON.stringify({ at: Date.now(), ports: [30000, 30001] })
-    )
+    proxyStorage.values.set('meta:relay', {
+      at: Date.now(),
+      busyPorts: [30000, 30001]
+    })
     const created = await call('/v1/proxies', {
       method: 'POST',
       code: PROXY_USER,
@@ -1067,7 +1068,7 @@ describe('Polaris Worker proxies', () => {
   })
 
   it('reports relayReady false when the heartbeat is stale', async () => {
-    kv.values.set('relay:heartbeat', JSON.stringify({ at: Date.now() - 120_000 }))
+    proxyStorage.values.set('meta:relay', { at: Date.now() - 120_000, busyPorts: [] })
     const response = await call('/v1/proxies', {
       code: PROXY_USER,
       secret: PROXY_SECRET
@@ -1098,7 +1099,8 @@ describe('Polaris Worker proxies', () => {
       body: { busyPorts: [30000, 99999, 'x', 30000] }
     })
     expect(accepted.status).toBe(200)
-    expect(JSON.parse(kv.values.get('relay:busyPorts') || '{}').ports).toEqual([30000])
+    expect(proxyStorage.values.get('meta:relay')).toMatchObject({ busyPorts: [30000] })
+    expect(kv.puts.some((entry) => entry.key.startsWith('relay:'))).toBe(false)
   })
 
   it('serializes concurrent claims so a name has exactly one owner', async () => {

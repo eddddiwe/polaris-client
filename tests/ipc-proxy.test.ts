@@ -92,6 +92,13 @@ describe('proxy IPC account freshness', () => {
     registerIpc(services as unknown as AppServices)
   })
 
+  it('lists routes even when the best-effort registration write fails', async () => {
+    services.friends.register.mockResolvedValue(false)
+    const result = await proxyHandler(IPC.proxiesList)({})
+    expect(result).toEqual({ routes: [], relayReady: true })
+    expect(services.proxies.list).toHaveBeenCalled()
+  })
+
   it('refreshes the token before listing and passes it to the proxy service', async () => {
     const result = await proxyHandler(IPC.proxiesList)({})
 
