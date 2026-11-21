@@ -8147,6 +8147,11 @@ input[type='range']:focus-visible::-webkit-slider-thumb {
   align-items: start;
 }
 
+.proxy-layout-single {
+  grid-template-columns: minmax(0, 760px);
+  justify-content: center;
+}
+
 .proxy-name-field {
   position: relative;
   display: flex;
@@ -8323,7 +8328,9 @@ input[type='range']:focus-visible::-webkit-slider-thumb {
 }
 
 .proxy-help {
-  margin-top: 18px;
+  margin: 18px auto 0;
+  max-width: 760px;
+  width: 100%;
 }
 
 .proxy-steps {

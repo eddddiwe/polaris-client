@@ -11,7 +11,7 @@ import {
 } from '@shared/proxy'
 import { errorMessage, formatRelative, useApp } from '../context'
 import { Icon } from '../components/Icons'
-import { EmptyState } from '../components/Feedback'
+import { EmptyState, Modal } from '../components/Feedback'
 import { createButtonState } from './serversState'
 
 type CreateMode = 'host' | 'forward'
@@ -32,6 +32,7 @@ export function ServersPage(): JSX.Element {
   const [routesLoaded, setRoutesLoaded] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [versionError, setVersionError] = useState<string | null>(null)
   const [mode, setMode] = useState<CreateMode>('host')
   const [name, setName] = useState('')
   const [host, setHost] = useState('')
@@ -43,6 +44,7 @@ export function ServersPage(): JSX.Element {
   const [refreshing, setRefreshing] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [acting, setActing] = useState<string | null>(null)
+  const [managing, setManaging] = useState(false)
   const [copied, setCopied] = useState<{ address: string; nonce: number } | null>(null)
   const requestSeq = useRef(0)
   const mutationSeq = useRef(0)
@@ -115,6 +117,8 @@ export function ServersPage(): JSX.Element {
     setRoutesLoaded(false)
     setRelayReady(null)
     setError(null)
+    setVersionError(null)
+    setManaging(false)
     setRefreshing(false)
     void refresh()
     return () => {
@@ -168,10 +172,11 @@ export function ServersPage(): JSX.Element {
       .then((list) => {
         if (cancelled) return
         setVersions(list)
+        setVersionError(null)
         setMcVersion((current) => current || list.find((item) => item.type === 'release')?.id || list[0]?.id || '')
       })
       .catch((err) => {
-        if (!cancelled) setError(errorMessage(err))
+        if (!cancelled) setVersionError(errorMessage(err))
       })
     return () => {
       cancelled = true
@@ -252,6 +257,7 @@ export function ServersPage(): JSX.Element {
         setEula(false)
         setError(null)
         toast(`${status.address} is live. The relay will route players to this PC.`, 'success')
+        setManaging(true)
         void refresh(true)
       } catch (err) {
         if (accountRef.current === requestAccount) toast(errorMessage(err), 'error')
@@ -282,6 +288,7 @@ export function ServersPage(): JSX.Element {
       setPort(String(PROXY_DEFAULT_PORT))
       setError(null)
       toast(`${route.address} created. The relay will pick it up within 30 seconds.`, 'success')
+      setManaging(true)
       void refresh(true)
     } catch (err) {
       if (accountRef.current === requestAccount) toast(errorMessage(err), 'error')
@@ -377,6 +384,9 @@ export function ServersPage(): JSX.Element {
 
   const hostedFor = (nameValue: string): HostedServerStatus | undefined =>
     hosted.find((item) => item.routeName === nameValue)
+  const hostedWarning = hosted.find(
+    (item) => item.tunnel === 'error' || item.tunnel === 'retrying'
+  )
 
   // A local record can outlive its Worker route (deleted from another PC or
   // an admin cleanup). Render it so the user can delete the stale local state.
@@ -412,6 +422,15 @@ export function ServersPage(): JSX.Element {
           <div className="page-actions">
             <button
               className="btn btn-ghost"
+              onClick={() => setManaging(true)}
+              aria-haspopup="dialog"
+              aria-expanded={managing}
+            >
+              <Icon name="list" size={15} /> Manage addresses
+              {displayRoutes.length > 0 ? ` (${displayRoutes.length})` : ''}
+            </button>
+            <button
+              className="btn btn-ghost"
               onClick={() => void refresh(true)}
               disabled={loading || refreshing || creating || deleting !== null || acting !== null}
             >
@@ -445,7 +464,7 @@ export function ServersPage(): JSX.Element {
         />
       ) : (
         <>
-          <div className="proxy-layout">
+          <div className="proxy-layout proxy-layout-single">
             <section className="panel proxy-create">
               <div className="panel-head">
                 <div>
@@ -503,6 +522,26 @@ export function ServersPage(): JSX.Element {
                 <div className="proxy-notice proxy-notice-warn" role="status">
                   <Icon name="info" size={14} />
                   <span>{tools.detail}</span>
+                </div>
+              )}
+
+              {hostedWarning && (
+                <div className="proxy-notice proxy-notice-warn" role="status">
+                  <Icon name="info" size={14} />
+                  <span>
+                    A hosted server tunnel is{' '}
+                    {hostedWarning.tunnel === 'error' ? 'in error' : 'reconnecting'}.
+                    {hostedWarning.message ? ` ${hostedWarning.message}` : ''}
+                  </span>
+                  <button className="btn btn-ghost btn-sm" onClick={() => setManaging(true)}>
+                    Open list
+                  </button>
+                </div>
+              )}
+
+              {mode === 'host' && versionError && (
+                <div className="inline-error" role="alert">
+                  Could not load Minecraft versions: {versionError}
                 </div>
               )}
 
@@ -657,27 +696,54 @@ export function ServersPage(): JSX.Element {
               </form>
             </section>
 
-            <section className="panel proxy-list-panel">
-              <div className="panel-head">
-                <div>
-                  <span className="eyebrow">Your addresses</span>
-                  <h2>Claimed names</h2>
-                </div>
-                <span className="panel-hint">
-                  {routes.length}
-                  <span className="sr-only"> claimed addresses</span>
-                </span>
-                {refreshing && routes.length > 0 && (
-                  <span className="spinner spinner-sm" title="Checking relay" />
-                )}
-              </div>
+          </div>
 
+          <section className="panel proxy-help">
+            <div className="panel-head">
+              <div>
+                <span className="eyebrow">How it works</span>
+                <h2>Your PC, a public address</h2>
+              </div>
+            </div>
+            <div className="proxy-steps">
+              <div>
+                <span>01</span>
+                <strong>Create</strong>
+                <p>Polaris installs a Fabric server locally and starts it on a free port.</p>
+              </div>
+              <div>
+                <span>02</span>
+                <strong>Tunnel</strong>
+                <p>An outbound SSH tunnel reaches the relay. No inbound port or router change.</p>
+              </div>
+              <div>
+                <span>03</span>
+                <strong>Share</strong>
+                <p>Players join your {PROXY_DOMAIN} address. Keep this PC awake while they play.</p>
+              </div>
+            </div>
+            <p className="fine-print">
+              Stopping a hosted server closes its tunnel and the address goes offline; the world stays
+              on disk. Deleting an address removes only the public name and tunnel. Forwarded proxies
+              keep pointing at their existing backend.
+            </p>
+          </section>
+
+          {managing && (
+            <Modal
+              title="Your addresses"
+              eyebrow="Only this account can see this list"
+              onClose={() => setManaging(false)}
+              width={720}
+            >
+              <p className="modal-copy">
+                Copy an address to share it, or start, stop and delete hosted servers here.
+              </p>
               {error && (
                 <div className="inline-error" role="alert">
                   {error}
                 </div>
               )}
-
               <span role="status" className="sr-only" key={copied?.nonce ?? 0}>
                 {copied ? `${copied.address} copied` : ''}
               </span>
@@ -781,39 +847,8 @@ export function ServersPage(): JSX.Element {
                   })}
                 </div>
               )}
-            </section>
-          </div>
-
-          <section className="panel proxy-help">
-            <div className="panel-head">
-              <div>
-                <span className="eyebrow">How it works</span>
-                <h2>Your PC, a public address</h2>
-              </div>
-            </div>
-            <div className="proxy-steps">
-              <div>
-                <span>01</span>
-                <strong>Create</strong>
-                <p>Polaris installs a Fabric server locally and starts it on a free port.</p>
-              </div>
-              <div>
-                <span>02</span>
-                <strong>Tunnel</strong>
-                <p>An outbound SSH tunnel reaches the relay. No inbound port or router change.</p>
-              </div>
-              <div>
-                <span>03</span>
-                <strong>Share</strong>
-                <p>Players join your {PROXY_DOMAIN} address. Keep this PC awake while they play.</p>
-              </div>
-            </div>
-            <p className="fine-print">
-              Stopping a hosted server closes its tunnel and the address goes offline; the world stays
-              on disk. Deleting an address removes only the public name and tunnel. Forwarded proxies
-              keep pointing at their existing backend.
-            </p>
-          </section>
+            </Modal>
+          )}
         </>
       )}
     </div>
