@@ -11,6 +11,19 @@ let mainWindow: BrowserWindow | null = null
 let services: AppServices | null = null
 let quitting = false
 let secondInstancePending = false
+let hostedShutdownStarted = false
+
+// A hosted server's reverse tunnel must never outlive the launcher. Pause the
+// quit long enough to terminate SSH; the server process itself is left alone.
+app.on('before-quit', (event) => {
+  if (!services || hostedShutdownStarted) return
+  hostedShutdownStarted = true
+  event.preventDefault()
+  void services
+    .hostedShutdown()
+    .catch(() => undefined)
+    .finally(() => app.quit())
+})
 
 // Performance: disable unnecessary Chromium features
 app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling,MediaSessionService,TranslateUI,BlinkGenPropertyTrees')

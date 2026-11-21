@@ -8366,6 +8366,42 @@ input[type='range']:focus-visible::-webkit-slider-thumb {
   }
 }
 
+/* ---------- hosted server status ---------- */
+
+.proxy-mode {
+  margin-bottom: 14px;
+}
+
+.proxy-notice-warn {
+  border-color: color-mix(in srgb, #f0b35a 34%, var(--stroke));
+  background: color-mix(in srgb, #f0b35a 9%, transparent);
+}
+
+.proxy-notice-warn svg {
+  color: color-mix(in srgb, #f0b35a 78%, white);
+}
+
+.proxy-status {
+  font-variant-numeric: tabular-nums;
+}
+
+.proxy-status-online {
+  color: color-mix(in srgb, #58d68d 55%, white) !important;
+}
+
+.proxy-status-starting,
+.proxy-status-retrying {
+  color: color-mix(in srgb, #f0b35a 60%, white) !important;
+}
+
+.proxy-status-error {
+  color: color-mix(in srgb, #ff7b7b 70%, white) !important;
+}
+
+.proxy-status-stopped {
+  color: var(--dim) !important;
+}
+
 @media (max-width: 760px) {
   .proxy-steps {
     grid-template-columns: 1fr;

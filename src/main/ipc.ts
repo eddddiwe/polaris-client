@@ -6,7 +6,7 @@ import { IPC } from '../shared/ipc'
 import { ensureDir } from '../core/fsutil'
 import type { StoredAccount } from '../core/accounts'
 import type { AppServices } from './services'
-import type { CreateProxyInput, GameUiOptions, JvmPresetId, PerfProfileId } from '../shared/types'
+import type { CreateHostedServerInput, CreateProxyInput, GameUiOptions, JvmPresetId, PerfProfileId } from '../shared/types'
 import { PROXY_NAME_RE, normalizeProxyName, validateProxyInput } from '../shared/proxy'
 
 export function registerIpc(services: AppServices): void {
@@ -201,7 +201,63 @@ export function registerIpc(services: AppServices): void {
     const account = await proxyAccount()
     await registerFriendAccount(account, false)
     assertActiveAccount(account.id)
-    await services.proxies.remove(account, normalized)
+    const owner = { id: account.id, code: account.code }
+    // Close a locally owned SSH process before the public name disappears.
+    // Never touch another local account's record just because it guessed the
+    // public name; only a Worker-confirmed delete may force cleanup.
+    const localOwned = await services.hostedStopRoute(normalized, owner)
+    const { deleted } = await services.proxies.remove(account, normalized)
+    if (deleted) {
+      await services.hostedForget(normalized, owner, true)
+    } else if (localOwned) {
+      // The route is already gone from the Worker; this is a stale local
+      // record that the user asked to clean up.
+      await services.hostedForget(normalized, owner)
+    }
+  })
+
+  handle(IPC.hostedTools, async () => services.hostedTools())
+
+  handle(IPC.hostedStatus, async () => {
+    // Local tunnel state needs no Worker round trip, so polling does not
+    // refresh or depend on the Minecraft token.
+    const stored = services.accounts.activeStored()
+    if (!stored || stored.type !== 'microsoft' || !stored.friendCode) {
+      throw new Error('Sign in with a Microsoft account to manage hosted servers.')
+    }
+    assertActiveAccount(stored.id)
+    return await services.hostedStatus({ id: stored.id, code: stored.friendCode })
+  })
+
+  handle(IPC.hostedCreate, async (input: CreateHostedServerInput) => {
+    const account = await proxyAccount()
+    await registerFriendAccount(account, false)
+    assertActiveAccount(account.id)
+    const result = await services.hostedCreate(account, input)
+    assertActiveAccount(account.id)
+    return result
+  })
+
+  handle(IPC.hostedStart, async (name: string) => {
+    const normalized = normalizeProxyName(String(name ?? ''))
+    if (!PROXY_NAME_RE.test(normalized)) throw new Error('Invalid proxy name.')
+    const account = await proxyAccount()
+    await registerFriendAccount(account, false)
+    assertActiveAccount(account.id)
+    const result = await services.hostedStart(account, normalized)
+    assertActiveAccount(account.id)
+    return result
+  })
+
+  handle(IPC.hostedStop, async (instanceId: string) => {
+    // A stop is local state only; still require the active account so an
+    // arbitrary renderer message cannot stop another account's server.
+    const stored = services.accounts.activeStored()
+    if (!stored || stored.type !== 'microsoft' || !stored.friendCode) {
+      throw new Error('Sign in with a Microsoft account to manage hosted servers.')
+    }
+    assertActiveAccount(stored.id)
+    await services.hostedStop({ id: stored.id, code: stored.friendCode }, String(instanceId ?? ''))
   })
 
   handle(IPC.chatStart, async () => {

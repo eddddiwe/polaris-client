@@ -230,7 +230,12 @@ describe('ProxyService.create', () => {
 describe('ProxyService.remove', () => {
   it('treats a missing route as already deleted', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ error: 'missing' }, 404)))
-    await expect(new ProxyService().remove(auth, ' MyServer ')).resolves.toBeUndefined()
+    await expect(new ProxyService().remove(auth, ' MyServer ')).resolves.toEqual({ deleted: false })
+  })
+
+  it('reports a confirmed delete', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ ok: true }, 200)))
+    await expect(new ProxyService().remove(auth, 'myserver')).resolves.toEqual({ deleted: true })
   })
 
   it('throws when the Worker rejects the delete', async () => {

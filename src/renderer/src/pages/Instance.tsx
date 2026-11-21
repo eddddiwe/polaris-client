@@ -380,28 +380,38 @@ const Overview = memo(function Overview({
               <span className="panel-hint">{running ? 'Stop the server to edit' : 'Applied on the next start'}</span>
             </div>
             <div className="server-fields">
-              <div className="field">
-                <label htmlFor="server-port">Port</label>
-                <div className="row-input">
-                  <input
-                    id="server-port"
-                    type="number"
-                    min={1024}
-                    max={65535}
-                    value={port}
-                    disabled={running}
-                    onChange={(event) => setPort(Number(event.target.value))}
-                  />
-                  <button
-                    className="btn btn-soft btn-sm"
-                    disabled={running || savingPort || port === instance.port || port < 1024 || port > 65535}
-                    onClick={() => void savePort()}
-                  >
-                    {savingPort ? <span className="spinner spinner-sm" /> : 'Save'}
-                  </button>
+              {instance.hosted ? (
+                <div className="field">
+                  <label>Public address</label>
+                  <span className="hint">
+                    This server is hosted through Polaris. Its local port is managed automatically; players
+                    join the address on the Servers page.
+                  </span>
                 </div>
-                <span className="hint">Players connect to this port. Forward it on your router for public access.</span>
-              </div>
+              ) : (
+                <div className="field">
+                  <label htmlFor="server-port">Port</label>
+                  <div className="row-input">
+                    <input
+                      id="server-port"
+                      type="number"
+                      min={1024}
+                      max={65535}
+                      value={port}
+                      disabled={running}
+                      onChange={(event) => setPort(Number(event.target.value))}
+                    />
+                    <button
+                      className="btn btn-soft btn-sm"
+                      disabled={running || savingPort || port === instance.port || port < 1024 || port > 65535}
+                      onClick={() => void savePort()}
+                    >
+                      {savingPort ? <span className="spinner spinner-sm" /> : 'Save'}
+                    </button>
+                  </div>
+                  <span className="hint">Players connect to this port. Forward it on your router for public access.</span>
+                </div>
+              )}
               <label className={`eula-row ${running ? 'disabled' : ''}`}>
                 <Switch
                   checked={Boolean(instance.eulaAccepted)}

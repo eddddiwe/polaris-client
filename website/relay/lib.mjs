@@ -3,6 +3,10 @@ import net from 'node:net'
 
 export const PROXY_DOMAIN = 'embermc.site'
 export const PROXY_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{1,22}[a-z0-9])$/
+export const TUNNEL_GATEWAY = '172.28.0.1'
+export const TUNNEL_PORT_MIN = 30000
+export const TUNNEL_PORT_MAX = 30099
+const HOSTED_KEY_RE = /^ssh-ed25519 ([A-Za-z0-9+/]{68})$/
 
 // Mirrors the Worker's denylist. The Worker validates first; this keeps a
 // corrupt or compromised feed from registering a non-Minecraft service.
@@ -205,6 +209,44 @@ export async function resolveHost(host) {
   return results.map((entry) => entry.address)
 }
 
+/**
+ * A hosted route is supplied by the relay, not by the target. It may only
+ * point at one allocated port on the fixed tunnel gateway, and it must carry
+ * a valid ed25519 key. `host`/`port` from the feed are intentionally ignored.
+ */
+export function normalizeHostedRoute(value) {
+  if (!value || typeof value !== 'object') return null
+  const name = String(value.name ?? '')
+    .trim()
+    .toLowerCase()
+  const publicKey = String(value.publicKey ?? '').trim()
+  const remotePort = Number(value.remotePort)
+  if (!PROXY_NAME_RE.test(name) || name.includes('--')) return null
+  if (!HOSTED_KEY_RE.test(publicKey)) return null
+  if (
+    !Number.isInteger(remotePort) ||
+    remotePort < TUNNEL_PORT_MIN ||
+    remotePort > TUNNEL_PORT_MAX
+  ) {
+    return null
+  }
+  return { name, publicKey, remotePort }
+}
+
+/**
+ * One authorized_keys line can bind exactly one remote port. `restrict`
+ * cannot be combined with `permitlisten` because it disables forwarding
+ * entirely, so the individual restrictions are listed instead. Local and
+ * dynamic forwarding are disabled for the tunnel user in sshd_config.
+ */
+export function authorizedKeysLine(route, gateway = TUNNEL_GATEWAY) {
+  return (
+    'no-agent-forwarding,no-pty,no-user-rc,no-X11-forwarding,' +
+    `permitlisten="${gateway}:${route.remotePort}" ` +
+    `${route.publicKey} polaris-${route.name}`
+  )
+}
+
 /** Reject a lookup that hangs; the underlying resolver cannot be cancelled. */
 export function withTimeout(promise, ms, label = 'timeout') {
   let timer
@@ -235,15 +277,18 @@ export function diffRoutes(mappings, current, keep = new Set()) {
 }
 
 /**
- * Turn Worker routes into mc-router mappings. Every backend is a literal
+ * Turn Worker routes into mc-router mappings. Every proxy backend is a literal
  * public address, which prevents a DNS rebind between this sync and connect.
+ * Hosted routes are mapped only to the fixed tunnel gateway and return the
+ * authorized_keys entries the relay must install.
  */
 export async function buildMappings(routes, resolve = resolveHost, options = {}) {
   const items = (Array.isArray(routes) ? routes : []).map((value) => ({
     value,
-    route: normalizeRoute(value)
+    route: value?.kind === 'hosted' ? null : normalizeRoute(value)
   }))
   const mappings = {}
+  const tunnelKeys = []
   const skipped = []
   const blockedAddresses = new Set(
     [...(options.blockedAddresses instanceof Set ? options.blockedAddresses : [])].map(
@@ -254,6 +299,42 @@ export async function buildMappings(routes, resolve = resolveHost, options = {})
   const concurrency = Math.max(1, Math.min(16, options.concurrency ?? 8))
   const deadline = options.deadline ?? Date.now() + 8000
   const results = new Array(items.length)
+  const handled = new Set()
+
+  // Hosted routes need no DNS lookup and are processed first so duplicate
+  // keys/ports are rejected deterministically before the async pool runs.
+  const gateway = String(options.tunnelGateway || TUNNEL_GATEWAY)
+  const hostedGateway = net.isIP(gateway) === 4 ? gateway : ''
+  const seenKeys = new Set()
+  const seenPorts = new Set()
+  for (let index = 0; index < items.length; index += 1) {
+    const value = items[index].value
+    if (value?.kind !== 'hosted') continue
+    handled.add(index)
+    const name = String(value?.name ?? '')
+    if (!hostedGateway) {
+      results[index] = { skipped: { name, reason: 'gateway' } }
+      continue
+    }
+    const route = normalizeHostedRoute(value)
+    if (!route) {
+      results[index] = { skipped: { name, reason: 'invalid' } }
+      continue
+    }
+    if (seenKeys.has(route.publicKey)) {
+      results[index] = { skipped: { name, reason: 'duplicate-key' } }
+      continue
+    }
+    if (seenPorts.has(route.remotePort)) {
+      results[index] = { skipped: { name, reason: 'duplicate-port' } }
+      continue
+    }
+    seenKeys.add(route.publicKey)
+    seenPorts.add(route.remotePort)
+    mappings[`${route.name}.${PROXY_DOMAIN}`] = `${hostedGateway}:${route.remotePort}`
+    tunnelKeys.push(route)
+  }
+
   let next = 0
 
   const worker = async () => {
@@ -261,6 +342,7 @@ export async function buildMappings(routes, resolve = resolveHost, options = {})
       const index = next
       next += 1
       if (index >= items.length) return
+      if (handled.has(index)) continue
       const { value, route } = items[index]
       if (!route) {
         results[index] = { skipped: { name: String(value?.name ?? ''), reason: 'invalid' } }
@@ -310,8 +392,9 @@ export async function buildMappings(routes, resolve = resolveHost, options = {})
 
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker))
   for (const result of results) {
+    if (!result) continue
     if (result.address) mappings[result.address] = result.backend
     else if (result.skipped) skipped.push(result.skipped)
   }
-  return { mappings, skipped }
+  return { mappings, skipped, tunnelKeys }
 }

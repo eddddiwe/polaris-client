@@ -6,12 +6,15 @@ import type {
   Friend,
   FriendSnapshot,
   CreateFromPackInput,
+  CreateHostedServerInput,
   CreateInstanceInput,
   CreateProxyInput,
   DeviceCodeInfo,
   GameUiApplyResult,
   GameUiOptions,
   GameUiSnapshot,
+  HostedServerStatus,
+  HostedTools,
   InstanceConfig,
   InstanceDetail,
   InstanceSummary,
@@ -139,6 +142,11 @@ export interface PolarisAPI {
   proxiesList(): Promise<ProxyList>
   proxiesCreate(input: CreateProxyInput): Promise<ProxyRoute>
   proxiesRemove(name: string): Promise<void>
+  hostedTools(): Promise<HostedTools>
+  hostedStatus(): Promise<HostedServerStatus[]>
+  hostedCreate(input: CreateHostedServerInput): Promise<HostedServerStatus>
+  hostedStart(name: string): Promise<HostedServerStatus>
+  hostedStop(instanceId: string): Promise<void>
 
   onProgress(cb: (event: ProgressEvent) => void): () => void
   onLaunchState(cb: (state: LaunchState) => void): () => void

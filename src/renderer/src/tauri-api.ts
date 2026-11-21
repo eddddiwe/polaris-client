@@ -27,6 +27,17 @@ export function createTauriApi(): PolarisAPI {
     proxiesList: () => invoke('proxies_list'),
     proxiesCreate: (input) => invoke('proxies_create', { input }),
     proxiesRemove: (name) => invoke('proxies_remove', { name }),
+    // Hosted servers need the Electron main process to spawn and supervise
+    // ssh; the Tauri compatibility layer does not implement them.
+    hostedTools: async () => ({ available: false, detail: 'Hosted servers are not available in this build.' }),
+    hostedStatus: async () => [],
+    hostedCreate: async () => {
+      throw new Error('Hosted servers are not available in this build.')
+    },
+    hostedStart: async () => {
+      throw new Error('Hosted servers are not available in this build.')
+    },
+    hostedStop: async () => undefined,
     friendsRequest: async (code: string) => invoke('friends_request', { code }),
     friendsRespond: async (friendCode: string, action: 'accept' | 'decline') =>
       invoke('friends_respond', { friendCode, action }),

@@ -111,6 +111,175 @@ the launcher appears within roughly 15–30 seconds.
 The mc-router API is bound to the private Compose network only. Do not add a
 `ports:` entry for `8080`; the sync container reaches it at `router:8080`.
 
+## Hosted servers (SSH tunnels)
+
+Hosted routes let a launcher create a Fabric server on the user's PC and
+expose it without port forwarding. The relay receives an outbound SSH reverse
+tunnel and maps the public name to `172.28.0.1:<allocated port>`.
+
+The Compose network must keep its fixed gateway (`172.28.0.1`) and the sync
+container must run as the `polaris-tunnel` uid so it can rewrite the dedicated
+key directory. Prepare the VPS once:
+
+```sh
+# Choose a uid that is free on the host; the compose file uses 1500.
+sudo useradd --system --create-home --home-dir /home/polaris-tunnel \
+  --shell /usr/sbin/nologin --uid 1500 --user-group polaris-tunnel
+sudo install -d -m 0700 -o polaris-tunnel -g polaris-tunnel /home/polaris-tunnel/keys
+sudo install -m 0600 -o polaris-tunnel -g polaris-tunnel /dev/null \
+  /home/polaris-tunnel/keys/authorized_keys
+sudo install -m 0600 -o polaris-tunnel -g polaris-tunnel /dev/null \
+  /home/polaris-tunnel/keys/active_ports
+
+sudo tee /etc/ssh/sshd_config.d/polaris-tunnel.conf >/dev/null <<'EOF'
+Match User polaris-tunnel
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    PubkeyAuthentication yes
+    AuthorizedKeysFile /home/polaris-tunnel/keys/authorized_keys
+    PermitTTY no
+    PermitUserRC no
+    ForceCommand /bin/false
+    AllowAgentForwarding no
+    AllowStreamLocalForwarding no
+    X11Forwarding no
+    PermitTunnel no
+    GatewayPorts clientspecified
+    AllowTcpForwarding remote
+    # Free a dead client's reverse-forward promptly after sleep or a network
+    # change instead of waiting for the OS TCP keepalive.
+    ClientAliveInterval 30
+    ClientAliveCountMax 3
+    # Only the bridge gateway, never a public interface. Each key still has an
+    # exact permitlisten="172.28.0.1:<port>" in authorized_keys.
+    PermitListen 172.28.0.1:*
+EOF
+sudo sshd -t && sudo systemctl reload ssh
+```
+
+`AllowTcpForwarding remote` permits `ssh -R` but rejects local and dynamic
+forwarding. `AuthorizedKeysFile` is an absolute path so the user's `.ssh`
+directory and `authorized_keys2` are ignored. `ForceCommand` and
+`PermitUserRC no` block a shell/SFTP escape while leaving `ssh -N -R` intact.
+Do not add `no-port-forwarding` or `restrict` to the `authorized_keys` line:
+both disable the remote forward before `permitlisten` can apply. If the
+installed OpenSSH does not accept the `172.28.0.1:*` wildcard, emit 100
+`PermitListen 172.28.0.1:<port>` lines instead (the pattern is the same; some
+older builds only keep one repeated value).
+
+Allow the relay containers to reach the tunnel listeners. The host firewall
+must accept traffic from the Compose subnet to the fixed gateway ports. The
+existing INPUT policy already rejects public traffic to 30000-30099; do not
+add a public ACCEPT:
+
+```sh
+sudo tee /usr/local/sbin/polaris-tunnel-firewall.sh >/dev/null <<'EOF'
+#!/bin/sh
+RULE_ARGS="-s 172.28.0.0/16 -d 172.28.0.1/32 -p tcp -m tcp --dport 30000:30099 -j ACCEPT"
+iptables -C INPUT $RULE_ARGS 2>/dev/null || iptables -I INPUT 1 $RULE_ARGS
+# Hosts with a default-ACCEPT INPUT policy also need an explicit public deny.
+DENY_ARGS="-p tcp -m tcp --dport 30000:30099 -j REJECT --reject-with icmp-host-prohibited"
+iptables -C INPUT $DENY_ARGS 2>/dev/null || iptables -A INPUT $DENY_ARGS
+EOF
+sudo chmod 0755 /usr/local/sbin/polaris-tunnel-firewall.sh
+sudo tee /etc/systemd/system/polaris-tunnel-firewall.service >/dev/null <<'EOF'
+[Unit]
+Description=Polaris hosted-server tunnel firewall rule
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/polaris-tunnel-firewall.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now polaris-tunnel-firewall.service
+```
+
+Deleting a route removes its key on the next sync, but an established SSH
+session keeps its listener until it disconnects. A small host-side reaper
+closes listeners whose port is no longer in the relay's `active_ports` file:
+
+```sh
+sudo tee /usr/local/sbin/polaris-tunnel-reaper.sh >/dev/null <<'EOF'
+#!/bin/bash
+set -u
+FILE=/home/polaris-tunnel/keys/active_ports
+[ -r "$FILE" ] || exit 0
+now=$(date +%s)
+mtime=$(stat -c %Y "$FILE" 2>/dev/null) || exit 0
+# A stale file means the relay is down; do not kill live tunnels.
+[ $((now - mtime)) -le 120 ] || exit 0
+active=" $(tr '\n' ' ' < "$FILE") "
+ss -H -ltnp 2>/dev/null | while read -r state recvq sendq local peer proc; do
+  case "$local" in 172.28.0.1:30[0-9][0-9][0-9]) ;; *) continue ;; esac
+  port=${local##*:}
+  [ "$port" -ge 30000 ] && [ "$port" -le 30099 ] || continue
+  case "$proc" in *sshd*) ;; *) continue ;; esac
+  case "$active" in *" $port "*) continue ;; esac
+  pid=$(printf '%s' "$proc" | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -n1)
+  [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+done
+EOF
+sudo chmod 0755 /usr/local/sbin/polaris-tunnel-reaper.sh
+
+sudo tee /etc/systemd/system/polaris-tunnel-reaper.service >/dev/null <<'EOF'
+[Unit]
+Description=Reap stale Polaris hosted-server SSH listeners
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/polaris-tunnel-reaper.sh
+EOF
+sudo tee /etc/systemd/system/polaris-tunnel-reaper.timer >/dev/null <<'EOF'
+[Unit]
+Description=Run the Polaris tunnel reaper every 15 seconds
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=15s
+AccuracySec=1s
+Unit=polaris-tunnel-reaper.service
+
+[Install]
+WantedBy=timers.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now polaris-tunnel-reaper.timer
+```
+
+The Worker also quarantines a deleted port for five minutes and skips any port
+the relay reports as still listening, so a stale session cannot receive a new
+tenant's traffic even if the reaper is delayed.
+
+Verify both directions before claiming a real address:
+
+```sh
+# From the VPS, a manually authorized key should show a listener:
+sudo ss -ltnp | grep 3000
+sudo cat /home/polaris-tunnel/keys/active_ports
+# From a Compose container, the gateway port must be reachable:
+docker run --rm --network polaris-relay_relay node:22-alpine \
+  node -e 'require("net").connect(30000,"172.28.0.1").on("connect",()=>process.exit(0)).on("error",e=>{console.error(e.code);process.exit(1)})'
+```
+
+The relay rewrites `authorized_keys` and `active_ports` from the feed; do not
+edit either by hand. A route becomes live within roughly 15 seconds.
+
+Upgrading an existing relay: create `/home/polaris-tunnel/keys` and chown it to
+uid 1500 **before** `docker compose up`. If Compose starts first, Docker may
+create it as root, the sync cannot write the key file, and it will log
+`tunnel key sync failed`. Fix ownership with
+`sudo chown -R polaris-tunnel:polaris-tunnel /home/polaris-tunnel/keys`.
+A proxy-only deployment can omit `POLARIS_TUNNEL_AUTH_KEYS` and the keys mount;
+hosted claims will then fail key propagation and be skipped, while ordinary
+proxies keep working.
+
 ## 4. Verify
 
 From another machine:
@@ -166,8 +335,10 @@ If the client says "Connection refused", check:
 
 - Update the pinned mc-router image deliberately; review its release notes and
   change the tag in `docker-compose.yml`.
-- The sync container runs as uid 1000 with a read-only root filesystem and only
-  needs outbound HTTPS plus access to `router:8080`. It writes no files.
+- The sync container runs as uid 1500 with a read-only root filesystem. It
+  needs outbound HTTPS, `router:8080`, and write access to the mounted
+  `/home/polaris-tunnel/keys` directory for `authorized_keys` and
+  `active_ports`.
 - To rotate the relay secret, update the Worker secret and `.env` together,
   then `docker compose up -d routes`.
 - To rotate the router key, update both `.env` values and

@@ -4,6 +4,7 @@ import { normalizeProxyName, proxyAddress, validateProxyInput } from '../shared/
 const WORKER_BASE = 'https://polaris-api.joykelows17.workers.dev'
 const REQUEST_TIMEOUT_MS = 10_000
 const FRIEND_CODE_RE = /^POLARIS-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/
+const HOSTED_KEY_RE = /^ssh-ed25519 [A-Za-z0-9+/]{68}$/
 
 export interface ProxyAuth {
   code: string
@@ -33,18 +34,38 @@ async function readError(response: Response): Promise<string> {
 
 function parseRoute(value: unknown): ProxyRoute | null {
   if (!value || typeof value !== 'object') return null
-  const raw = value as { name?: unknown; host?: unknown; port?: unknown; createdAt?: unknown }
+  const raw = value as {
+    name?: unknown
+    kind?: unknown
+    host?: unknown
+    port?: unknown
+    remotePort?: unknown
+    createdAt?: unknown
+  }
   const name = normalizeProxyName(String(raw.name ?? ''))
+  if (!name) return null
+  const createdAt = Number(raw.createdAt) || 0
+  if (raw.kind === 'hosted') {
+    const remotePort = Number(raw.remotePort)
+    if (!Number.isInteger(remotePort) || remotePort < 30000 || remotePort > 30099) return null
+    return {
+      name,
+      // Never trust a server-supplied address: the public suffix is fixed here.
+      address: proxyAddress(name),
+      kind: 'hosted',
+      remotePort,
+      createdAt
+    }
+  }
   const host = String(raw.host ?? '').trim().toLowerCase()
   const port = Number(raw.port)
-  if (!name || !host || !Number.isInteger(port) || port < 1 || port > 65535) return null
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return null
   return {
     name,
-    // Never trust a server-supplied address: the public suffix is fixed here.
     address: proxyAddress(name),
     host,
     port,
-    createdAt: Number(raw.createdAt) || 0
+    createdAt
   }
 }
 
@@ -168,7 +189,36 @@ export class ProxyService {
     return route
   }
 
-  async remove(auth: ProxyAuth, name: string): Promise<void> {
+  /**
+   * Claim a hosted address. The Worker allocates the tunnel port; the launcher
+   * never chooses one, so two accounts cannot collide.
+   */
+  async createHosted(auth: ProxyAuth, name: string, publicKey: string): Promise<ProxyRoute> {
+    this.assertAuth(auth)
+    const normalized = normalizeProxyName(name)
+    if (!normalized) throw new Error('Choose a subdomain for the server.')
+    const key = String(publicKey || '').trim()
+    if (!HOSTED_KEY_RE.test(key)) throw new Error('The tunnel key is not a valid ed25519 public key.')
+    const response = await this.withVerification(auth, () =>
+      fetch(`${WORKER_BASE}/v1/proxies`, {
+        method: 'POST',
+        redirect: 'error',
+        headers: this.headers(auth),
+        body: JSON.stringify({ name: normalized, kind: 'hosted', publicKey: key }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      })
+    )
+    if (!response.ok) throw new Error(await readError(response))
+    const data = (await response.json()) as RouteEnvelope
+    const route = parseRoute(data.route)
+    if (!route || route.kind !== 'hosted') {
+      throw new Error('The proxy service returned an invalid hosted route.')
+    }
+    return route
+  }
+
+  /** Delete a route. `deleted` is false when the Worker reports 404. */
+  async remove(auth: ProxyAuth, name: string): Promise<{ deleted: boolean }> {
     this.assertAuth(auth)
     const normalized = normalizeProxyName(name)
     if (!normalized) throw new Error('Choose a proxy to delete.')
@@ -181,7 +231,8 @@ export class ProxyService {
       })
     )
     // Deleting an already-removed route is a successful no-op.
-    if (response.status === 404) return
+    if (response.status === 404) return { deleted: false }
     if (!response.ok) throw new Error(await readError(response))
+    return { deleted: true }
   }
 }

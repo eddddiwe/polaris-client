@@ -276,8 +276,9 @@ the Worker treats a non-empty cache as the trust anchor. The
 `ProxyRegistry` Durable Object serializes claims, deletes, per-owner limits and
 the global 2,000-route cap, so two accounts cannot claim the same name and a
 failed index write cannot orphan a route. The relay feed requires the Worker
-secret `RELAY_SECRET` and returns only `name`, `address`, `host`, `port` and
-`createdAt`; it never returns the account code.
+secret `RELAY_SECRET` and returns only the public route fields, plus the
+tunnel public key and allocated port for hosted routes; it never returns the
+account code.
 
 The relay writes a `relay:heartbeat` key after it successfully reads the feed
 and updates mc-router. `GET /v1/proxies` reports `relayReady` only while that
@@ -316,6 +317,77 @@ The wildcard `*.embermc.site` A record must be **DNS-only**. Cloudflare's
 orange-cloud proxy only forwards HTTP(S) ports; arbitrary Minecraft TCP needs
 Spectrum (paid) or the relay VPS. See `website/relay/README.md` for the
 deployment, secret rotation and verification steps.
+
+### Hosted servers on the user's PC
+
+A hosted route is a second route kind. The launcher creates the Fabric server
+locally on a free port, then keeps an outbound SSH reverse tunnel open:
+
+```text
+Minecraft client
+  -> name.embermc.site (DNS-only)
+  -> VPS relay :25565 (mc-router)
+  -> 172.28.0.1:30000-30099 (sshd reverse-forward listener)
+  -> SSH tunnel from the user's PC
+  -> 127.0.0.1:<local Minecraft port>
+```
+
+No inbound port is opened on the user's router, so CGNAT and ordinary home
+routers work. Hosted instances set `server-ip=127.0.0.1`, so the Minecraft
+server itself does not listen on the LAN; only the SSH tunnel can reach it. The relay port range is fixed and each hosted route gets exactly one
+port:
+
+- `ProxyRegistry` allocates the lowest free port in `30000-30099`, stores the
+  launcher's ed25519 public key, and enforces three hosted routes per account.
+- The relay feed delivers `{ kind: 'hosted', remotePort, publicKey }`. The
+  relay ignores any host/port in that record and always maps the name to
+  `172.28.0.1:<remotePort>`.
+- `sync.mjs` rewrites `/home/polaris-tunnel/keys/authorized_keys` atomically
+  with one line per route:
+  `no-agent-forwarding,no-pty,no-user-rc,no-X11-forwarding,permitlisten="172.28.0.1:<port>" ssh-ed25519 <key> polaris-<name>`.
+  `restrict` cannot be used because it disables forwarding, so the individual
+  restrictions are listed and sshd_config sets `AllowTcpForwarding remote`.
+  sshd also uses an absolute `AuthorizedKeysFile` (ignoring `.ssh` and
+  `authorized_keys2`), `ForceCommand /bin/false`, `PermitUserRC no`, and a
+  server-side `PermitListen 172.28.0.1:*` so a tampered key still cannot bind a
+  public interface.
+- The `polaris-tunnel` account has a nologin shell, no password, and no PTY,
+  agent, X11, stream-local or tunnel forwarding. It can only bind the port in
+  its own key's `permitlisten`.
+- The relay writes `keys/active_ports` on every sync. A root systemd timer
+  kills any `sshd` listener on `172.28.0.1:30000-30099` whose port is no longer
+  active, so a deleted route cannot keep receiving traffic. The Worker also
+  quarantines a deleted port for five minutes and skips ports the relay
+  reports as still listening.
+- The compose network uses a fixed `172.28.0.0/16` subnet so the gateway is
+  always `172.28.0.1`. The host firewall must allow traffic from that subnet to
+  `172.28.0.1:30000-30099`; the relay deployment includes a systemd unit for
+  that rule.
+
+The launcher stores the private key under `<Polaris data>/tunnel/`, pins the
+relay's ed25519 host key in a generated `known_hosts`, and supervises the SSH
+process with `ExitOnForwardFailure=yes` and server-alive probes. A lost tunnel
+is retried with backoff; an authentication, host-key or port-bind failure is
+reported as an error instead of retrying forever. Stopping the server stops
+the tunnel. Deleting the address removes the route and key but leaves the
+local server files and process untouched.
+
+The relay must not trust the Worker-supplied target for hosted routes. It
+validates the name, the `ssh-ed25519` key shape and the port range, dedupes
+keys and ports, and builds the backend from its own gateway constant. This
+keeps a compromised feed from turning the relay into a proxy for arbitrary
+private services.
+
+Operational notes:
+
+- `POLARIS_TUNNEL_AUTH_KEYS` must point at the mounted
+  `/home/polaris-tunnel/keys/authorized_keys`; the Compose service runs as the
+  tunnel user's uid `1500` so it can replace the file atomically.
+- Changing the tunnel host or host key requires updating
+  `src/core/tunnel.ts` (or the `POLARIS_TUNNEL_HOST` /
+  `POLARIS_TUNNEL_HOST_KEY` overrides) before shipping a launcher build.
+- Restarting the relay briefly interrupts every public route. Existing hosted
+  tunnels reconnect automatically; the Worker keeps the same allocated port.
 
 ## Showcase site
 

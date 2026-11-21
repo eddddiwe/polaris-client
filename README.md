@@ -19,7 +19,7 @@ Modrinth discovery, and a customization layer for both the launcher and the game
 
 ## Status
 
-Polaris is at **0.4.8**. Installation, Fabric mod loading, launching, log capture, mod install/remove/toggle, curated packs, update checks, `.mrpack` modpack planning, dedicated server launch, performance plans, `options.txt` writes, launcher appearance, the in-game PolarisConfig menu and the HUD are implemented. Core logic is covered by unit tests. Game installation and Fabric loading have been exercised against live Minecraft 26.3; modpack and server flows should be treated as new.
+Polaris is at **0.5.0**. Installation, Fabric mod loading, launching, log capture, mod install/remove/toggle, curated packs, update checks, `.mrpack` modpack planning, dedicated server launch, hosted servers through the public relay, performance plans, `options.txt` writes, launcher appearance, the in-game PolarisConfig menu and the HUD are implemented. Core logic is covered by unit tests. Game installation and Fabric loading have been exercised against live Minecraft 26.3; modpack and server flows should be treated as new.
 
 Known gaps:
 
@@ -53,7 +53,7 @@ npm.cmd run test            # unit tests
 npm.cmd run typecheck
 npm.cmd run build           # production bundles into out/
 npm.cmd run dist            # current platform: installer on Windows, AppImage on Linux
-npm.cmd run dist:win        # NSIS installer (signed when CSC_LINK is set): dist/Polaris-Setup-0.4.8.exe
+npm.cmd run dist:win        # NSIS installer (signed when CSC_LINK is set): dist/Polaris-Setup-0.5.0.exe
 npm.cmd run dist:win:portable
 npm.cmd run dist:linux      # Linux AppImage (run on Linux or WSL2)
 npm.cmd run icons           # regenerate the PNG/ICO icon set from build/icon.svg

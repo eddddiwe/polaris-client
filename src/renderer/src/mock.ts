@@ -2,11 +2,13 @@ import type {
   AccountSnapshot,
   Bootstrap,
   CreateFromPackInput,
+  CreateHostedServerInput,
   CreateInstanceInput,
   CreateProxyInput,
   DeviceCodeInfo,
   GameUiOptions,
   GameUiSnapshot,
+  HostedServerStatus,
   HardwareInfo,
   InstanceConfig,
   InstanceDetail,
@@ -981,6 +983,52 @@ export function createMockApi(): Window['polaris'] {
     proxiesRemove: async (name: string) => {
       proxies = proxies.filter((item) => item.name !== name)
     },
+    hostedTools: async () => ({ available: true, detail: 'OpenSSH client found.' }),
+    hostedStatus: async (): Promise<HostedServerStatus[]> =>
+      proxies
+        .filter((route) => route.kind === 'hosted')
+        .map((route) => ({
+          routeName: route.name,
+          address: route.address,
+          instanceId: `mock-${route.name}`,
+          localPort: 25565,
+          remotePort: route.remotePort ?? 30000,
+          serverRunning: true,
+          tunnel: 'online' as const
+        })),
+    hostedCreate: async (input: CreateHostedServerInput): Promise<HostedServerStatus> => {
+      const route: ProxyRoute = {
+        name: input.name,
+        address: `${input.name}.embermc.site`,
+        kind: 'hosted',
+        remotePort: 30000,
+        createdAt: Date.now()
+      }
+      proxies = [...proxies.filter((item) => item.name !== route.name), route]
+      return {
+        routeName: route.name,
+        address: route.address,
+        instanceId: `mock-${route.name}`,
+        localPort: 25565,
+        remotePort: 30000,
+        serverRunning: true,
+        tunnel: 'online'
+      }
+    },
+    hostedStart: async (name: string): Promise<HostedServerStatus> => {
+      const route = proxies.find((item) => item.name === name)
+      if (!route) throw new Error('No hosted server with that name.')
+      return {
+        routeName: route.name,
+        address: route.address,
+        instanceId: `mock-${route.name}`,
+        localPort: 25565,
+        remotePort: route.remotePort ?? 30000,
+        serverRunning: true,
+        tunnel: 'online'
+      }
+    },
+    hostedStop: async () => undefined,
     friendsList: async () => [],
     friendsRemoveMutual: async () => ({ friends: [], synced: true }),
     friendsGetRequests: async () => [],

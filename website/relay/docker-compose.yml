@@ -5,6 +5,8 @@ services:
     restart: unless-stopped
     ports:
       - "25565:25565/tcp"
+    networks:
+      - relay
     environment:
       # The API is only reachable on the private Compose network. Never publish
       # port 8080 to the internet.
@@ -27,6 +29,8 @@ services:
     init: true
     depends_on:
       - router
+    networks:
+      - relay
     environment:
       POLARIS_API: https://polaris-api.joykelows17.workers.dev
       POLARIS_RELAY_SECRET: ${POLARIS_RELAY_SECRET:?set POLARIS_RELAY_SECRET in .env}
@@ -34,16 +38,33 @@ services:
       POLARIS_ROUTER_KEY: ${POLARIS_ROUTER_KEY:?set POLARIS_ROUTER_KEY in .env}
       POLARIS_RELAY_PUBLIC_IPS: ${POLARIS_RELAY_PUBLIC_IPS:?set POLARIS_RELAY_PUBLIC_IPS in .env}
       POLARIS_RELAY_ENABLE_IPV6: ${POLARIS_RELAY_ENABLE_IPV6:-false}
+      # Hosted tunnel endpoints. The container runs as the polaris-tunnel uid
+      # so it can atomically rewrite the dedicated key directory.
+      POLARIS_TUNNEL_GATEWAY: 172.28.0.1
+      POLARIS_TUNNEL_AUTH_KEYS: /home/polaris-tunnel/keys/authorized_keys
       SYNC_INTERVAL_MS: "15000"
     volumes:
       - ./sync.mjs:/app/sync.mjs:ro
       - ./lib.mjs:/app/lib.mjs:ro
+      # Dedicated key directory, not the user's whole .ssh. sshd reads the
+      # absolute AuthorizedKeysFile configured for polaris-tunnel.
+      - /home/polaris-tunnel/keys:/home/polaris-tunnel/keys
     command: ["node", "/app/sync.mjs"]
     read_only: true
     tmpfs:
       - /tmp
-    user: "1000:1000"
+    # Keep in sync with the polaris-tunnel user's uid/gid on the host.
+    user: "1500:1500"
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+
+networks:
+  # Fixed gateway so sshd binds reverse tunnels where mc-router can reach
+  # them. Docker's default subnet changes between hosts and restarts.
+  relay:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+          gateway: 172.28.0.1

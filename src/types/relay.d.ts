@@ -6,6 +6,9 @@
 declare module '*.mjs' {
   export const PROXY_DOMAIN: string
   export const PROXY_NAME_RE: RegExp
+  export const TUNNEL_GATEWAY: string
+  export const TUNNEL_PORT_MIN: number
+  export const TUNNEL_PORT_MAX: number
   export function mappedIpv4(address: string): string
   export function canonicalIpv6(address: string): string
   export function canonicalAddress(address: string): string
@@ -15,6 +18,13 @@ declare module '*.mjs' {
     invalid: string[]
   }
   export function normalizeRoute(value: unknown): { name: string; host: string; port: number } | null
+  export function normalizeHostedRoute(
+    value: unknown
+  ): { name: string; publicKey: string; remotePort: number } | null
+  export function authorizedKeysLine(
+    route: { name: string; publicKey: string; remotePort: number },
+    gateway?: string
+  ): string
   export function resolveHost(host: string): Promise<string[]>
   export function withTimeout<T>(promise: Promise<T>, ms: number, label?: string): Promise<T>
   export function diffRoutes(
@@ -31,9 +41,11 @@ declare module '*.mjs' {
       resolveTimeoutMs?: number
       concurrency?: number
       deadline?: number
+      tunnelGateway?: string
     }
   ): Promise<{
     mappings: Record<string, string>
     skipped: { name: string; reason: string }[]
+    tunnelKeys: { name: string; publicKey: string; remotePort: number }[]
   }>
 }

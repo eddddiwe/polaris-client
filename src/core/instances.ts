@@ -243,7 +243,8 @@ export class InstanceStore {
       notes: '',
       icon: input.icon,
       port: kind === 'server' ? clampPort(input.port) : undefined,
-      eulaAccepted: kind === 'server' ? Boolean(input.eulaAccepted) : undefined
+      eulaAccepted: kind === 'server' ? Boolean(input.eulaAccepted) : undefined,
+      hosted: kind === 'server' ? Boolean(input.hosted) : undefined
     }
     return await this.withLock(id, async () => {
       await this.ensureLayout(id)

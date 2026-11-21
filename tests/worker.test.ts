@@ -630,6 +630,14 @@ const UNVERIFIED_UUID = '77777777-7777-4777-8777-777777777777'
 const VERIFY_USER = 'POLARIS-HHHH-HHHH'
 const VERIFY_SECRET = 'h'.repeat(43)
 const VERIFY_UUID = '88888888-8888-4888-8888-888888888888'
+const HOSTED_KEY_A =
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEL8Uket6u64L2nAWXWCGWNI/b0le3wxkxzIILEmDoDP'
+const HOSTED_KEY_B =
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKaE1C2kJO31P9D3WbqDvnBP7uLJmsXQiBejiJlgdRHH'
+const HOSTED_KEY_C =
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKmer3hZe5muLXnkdDsC5Eo28cugPY5tBoNGbRwnC4tV'
+const HOSTED_KEY_D =
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGkolr7bq2V7mdvvHwu6XulAJWhkaQlxsDsFPZOg7KH1'
 
 /** Simulate the Worker writing `proxyUuid` after a live Mojang check. */
 function markVerified(code: string, uuid: string): void {
@@ -698,6 +706,7 @@ describe('Polaris Worker proxies', () => {
     // test cannot affect the five-route limit or the relay snapshot.
     proxyStorage.values.clear()
     kv.values.delete('mc:authkeys')
+    kv.values.delete('relay:busyPorts')
     // A fresh relay heartbeat is what makes the feature "ready".
     kv.values.set('relay:heartbeat', JSON.stringify({ at: Date.now() }))
   })
@@ -878,6 +887,165 @@ describe('Polaris Worker proxies', () => {
     expect((await after.json()).routes).toEqual([])
   })
 
+  it('creates hosted routes with allocated tunnel ports and relay keys', async () => {
+    const first = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      body: { name: 'HostOne', kind: 'hosted', publicKey: HOSTED_KEY_A, host: '10.0.0.5', port: 22 }
+    })
+    expect(first.status).toBe(201)
+    expect((await first.json()).route).toEqual({
+      name: 'hostone',
+      address: 'hostone.embermc.site',
+      kind: 'hosted',
+      remotePort: 30000,
+      createdAt: expect.any(Number)
+    })
+
+    const second = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      body: { name: 'hosttwo', kind: 'hosted', publicKey: HOSTED_KEY_B }
+    })
+    expect(second.status).toBe(201)
+    expect((await second.json()).route.remotePort).toBe(30001)
+
+    const list = await call('/v1/proxies', { code: PROXY_USER, secret: PROXY_SECRET })
+    const listBody = await list.json()
+    expect(listBody.routes).toEqual([
+      {
+        name: 'hostone',
+        address: 'hostone.embermc.site',
+        kind: 'hosted',
+        remotePort: 30000,
+        createdAt: expect.any(Number)
+      },
+      {
+        name: 'hosttwo',
+        address: 'hosttwo.embermc.site',
+        kind: 'hosted',
+        remotePort: 30001,
+        createdAt: expect.any(Number)
+      }
+    ])
+
+    // The account view never includes the tunnel key; the relay feed does.
+    expect(JSON.stringify(listBody)).not.toContain('ssh-ed25519')
+    const feed = await call('/v1/proxies/relay', {
+      headers: { Authorization: `Bearer ${RELAY_SECRET}` }
+    })
+    const feedBody = await feed.json()
+    expect(feedBody.routes).toEqual([
+      {
+        name: 'hostone',
+        address: 'hostone.embermc.site',
+        kind: 'hosted',
+        remotePort: 30000,
+        publicKey: HOSTED_KEY_A,
+        createdAt: expect.any(Number)
+      },
+      {
+        name: 'hosttwo',
+        address: 'hosttwo.embermc.site',
+        kind: 'hosted',
+        remotePort: 30001,
+        publicKey: HOSTED_KEY_B,
+        createdAt: expect.any(Number)
+      }
+    ])
+  })
+
+  it('rejects malformed, reused and over-limit hosted routes', async () => {
+    const invalid = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      body: { name: 'badkey', kind: 'hosted', publicKey: 'ssh-rsa AAAAB3NzaC1yc2E=' }
+    })
+    expect(invalid.status).toBe(400)
+
+    const first = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      body: { name: 'hostone', kind: 'hosted', publicKey: HOSTED_KEY_A }
+    })
+    expect(first.status).toBe(201)
+
+    const reused = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      body: { name: 'hosttwo', kind: 'hosted', publicKey: HOSTED_KEY_A }
+    })
+    expect(reused.status).toBe(409)
+    expect((await reused.json()).error).toMatch(/key is already/i)
+
+    for (const [name, publicKey] of [
+      ['hosttwo', HOSTED_KEY_B],
+      ['hostthree', HOSTED_KEY_C]
+    ]) {
+      const created = await call('/v1/proxies', {
+        method: 'POST',
+        code: PROXY_USER,
+        secret: PROXY_SECRET,
+        body: { name, kind: 'hosted', publicKey }
+      })
+      expect(created.status, name).toBe(201)
+    }
+
+    const fourth = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      body: { name: 'hostfour', kind: 'hosted', publicKey: HOSTED_KEY_D }
+    })
+    expect(fourth.status).toBe(409)
+    expect((await fourth.json()).error).toMatch(/up to 3/i)
+  })
+
+  it('quarantines a hosted tunnel port after deletion', async () => {
+    const first = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      body: { name: 'hostone', kind: 'hosted', publicKey: HOSTED_KEY_A }
+    })
+    expect((await first.json()).route.remotePort).toBe(30000)
+
+    const removed = await call('/v1/proxies/hostone', {
+      method: 'DELETE',
+      code: PROXY_USER,
+      secret: PROXY_SECRET
+    })
+    expect(removed.status).toBe(200)
+
+    const recreated = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      body: { name: 'hostnew', kind: 'hosted', publicKey: HOSTED_KEY_B }
+    })
+    expect((await recreated.json()).route.remotePort).toBe(30001)
+  })
+
+  it('skips a port the relay still reports as listening', async () => {
+    kv.values.set(
+      'relay:busyPorts',
+      JSON.stringify({ at: Date.now(), ports: [30000, 30001] })
+    )
+    const created = await call('/v1/proxies', {
+      method: 'POST',
+      code: PROXY_USER,
+      secret: PROXY_SECRET,
+      body: { name: 'hostone', kind: 'hosted', publicKey: HOSTED_KEY_A }
+    })
+    expect(created.status).toBe(201)
+    expect((await created.json()).route.remotePort).toBe(30002)
+  })
+
   it('reports relayReady false and refuses creates without a relay secret', async () => {
     const response = await call('/v1/proxies', {
       code: PROXY_USER,
@@ -926,9 +1094,11 @@ describe('Polaris Worker proxies', () => {
     expect(wrong.status).toBe(401)
     const accepted = await call('/v1/proxies/heartbeat', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${RELAY_SECRET}` }
+      headers: { Authorization: `Bearer ${RELAY_SECRET}` },
+      body: { busyPorts: [30000, 99999, 'x', 30000] }
     })
     expect(accepted.status).toBe(200)
+    expect(JSON.parse(kv.values.get('relay:busyPorts') || '{}').ports).toEqual([30000])
   })
 
   it('serializes concurrent claims so a name has exactly one owner', async () => {

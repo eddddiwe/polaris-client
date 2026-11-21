@@ -67,8 +67,10 @@ const services = {
   proxies: {
     list: vi.fn(async () => ({ routes: [], relayReady: true })),
     create: vi.fn(async () => ({ name: 'test' })),
-    remove: vi.fn(async () => undefined)
-  }
+    remove: vi.fn(async () => ({ deleted: true }))
+  },
+  hostedStopRoute: vi.fn(async () => false),
+  hostedForget: vi.fn(async () => undefined)
 }
 
 function proxyHandler(channel: string): Handler {
@@ -158,5 +160,35 @@ describe('proxy IPC account freshness', () => {
     await expect(proxyHandler(IPC.proxiesRemove)({}, 'bad name')).rejects.toThrow('Invalid proxy name')
     expect(services.auth.refreshIfNeeded).not.toHaveBeenCalled()
     expect(services.proxies.remove).not.toHaveBeenCalled()
+  })
+
+  it('does not clean another account’s local hosted state on a 404', async () => {
+    services.accounts.activeStored.mockReturnValue(accountB)
+    services.hostedStopRoute.mockResolvedValue(false)
+    services.proxies.remove.mockResolvedValue({ deleted: false })
+
+    await proxyHandler(IPC.proxiesRemove)({}, 'someoneelse')
+
+    expect(services.hostedStopRoute).toHaveBeenCalledWith(
+      'someoneelse',
+      expect.objectContaining({ id: accountB.id })
+    )
+    // A 404 proves only that this account cannot see the route; it must not
+    // remove a local record or key that belongs to another account.
+    expect(services.hostedForget).not.toHaveBeenCalled()
+  })
+
+  it('cleans local state after the Worker confirms the delete', async () => {
+    services.accounts.activeStored.mockReturnValue(accountA)
+    services.hostedStopRoute.mockResolvedValue(true)
+    services.proxies.remove.mockResolvedValue({ deleted: true })
+
+    await proxyHandler(IPC.proxiesRemove)({}, 'mine')
+
+    expect(services.hostedForget).toHaveBeenCalledWith(
+      'mine',
+      expect.objectContaining({ id: accountA.id }),
+      true
+    )
   })
 })

@@ -56,6 +56,8 @@ export interface InstanceConfig {
   icon?: string
   port?: number
   eulaAccepted?: boolean
+  /** Hosted servers listen only on loopback and are exposed through the relay tunnel. */
+  hosted?: boolean
   modpack?: ModpackRef
 }
 
@@ -377,6 +379,7 @@ export interface CreateInstanceInput {
   packs?: string[]
   port?: number
   eulaAccepted?: boolean
+  hosted?: boolean
   icon?: string
 }
 
@@ -415,8 +418,12 @@ export interface AccountSnapshot {
 export interface ProxyRoute {
   name: string
   address: string
-  host: string
-  port: number
+  /** Present only for a server hosted on this PC through the relay tunnel. */
+  kind?: 'hosted'
+  host?: string
+  port?: number
+  /** Relay-assigned reverse-tunnel port for a hosted route. */
+  remotePort?: number
   createdAt: number
 }
 
@@ -424,6 +431,31 @@ export interface CreateProxyInput {
   name: string
   host: string
   port: number
+}
+
+export interface CreateHostedServerInput {
+  name: string
+  mcVersion: string
+  memoryMb: number
+  eulaAccepted: boolean
+}
+
+export type HostedTunnelState = 'stopped' | 'starting' | 'online' | 'retrying' | 'error'
+
+export interface HostedServerStatus {
+  routeName: string
+  address: string
+  instanceId: string
+  localPort: number
+  remotePort: number
+  serverRunning: boolean
+  tunnel: HostedTunnelState
+  message?: string
+}
+
+export interface HostedTools {
+  available: boolean
+  detail: string
 }
 
 export interface ProxyList {

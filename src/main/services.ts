@@ -9,11 +9,14 @@ import type {
   Bootstrap,
   ChatMessage,
   CreateFromPackInput,
+  CreateHostedServerInput,
   CreateInstanceInput,
   GameUiApplyResult,
   GameUiOptions,
   GameUiSnapshot,
   HardwareInfo,
+  HostedServerStatus,
+  HostedTools,
   InstallUpdateResult,
   InstanceConfig,
   InstanceDetail,
@@ -73,7 +76,10 @@ import { detectHardware, warmHardwareProbe, makePlan, applyOptions, readGameUi, 
 import { FriendStore } from '../core/friends'
 import { ProxyService } from '../core/proxies'
 import { ChatService } from '../core/chat'
+import { TunnelService } from '../core/tunnel'
+import { HostedStore, findFreePort, hostedOwnedBy, type HostedOwner, type HostedRecord } from '../core/hosted'
 import { scanJava, inspectJava, downloadJava } from '../core/java'
+import { PROXY_NAME_RE, PROXY_RESERVED_NAMES, normalizeProxyName } from '../shared/proxy'
 
 export class AppServices extends EventEmitter {
   readonly paths = createPaths(resolveRoot())
@@ -83,6 +89,8 @@ export class AppServices extends EventEmitter {
   readonly friends = new FriendStore(join(this.paths.root, 'friends.json'))
   readonly proxies = new ProxyService()
   readonly chat = new ChatService()
+  readonly tunnels: TunnelService
+  private readonly hosted: HostedStore
   readonly accounts = new AccountStore(this.paths.accounts, new SafeStorageCipher())
   readonly instances: InstanceStore
   readonly downloader: Downloader
@@ -109,6 +117,8 @@ export class AppServices extends EventEmitter {
   constructor() {
     super()
     this.instances = new InstanceStore(this.paths)
+    this.hosted = new HostedStore(join(this.paths.root, 'hosted.json'))
+    this.tunnels = new TunnelService(this.paths, this.logger.child('tunnel'))
     this.downloader = new Downloader(12, this.logger.child('http'))
     this.mojang = new MojangMeta(this.paths, this.downloader, this.logger.child('mojang'))
     this.assets = new AssetManager(this.paths, this.downloader)
@@ -225,6 +235,9 @@ export class AppServices extends EventEmitter {
   }
 
   private async handleGameExit(instanceId: string, code: number | null, playtimeMs: number): Promise<void> {
+    // A stopped or crashed server must not leave the public tunnel pointing at
+    // a dead local port.
+    void this.tunnels.stopForInstance(instanceId)
     try {
       const instance = await this.instances.get(instanceId)
       await this.instances.update(instanceId, {
@@ -308,7 +321,14 @@ export class AppServices extends EventEmitter {
   async createInstance(input: CreateInstanceInput): Promise<InstanceSummary> {
     const isModded = input.loader === 'fabric'
     const baseMemory = this.hardware.recommendedMemoryMb
-    const memory = isModded ? Math.min(32768, Math.max(baseMemory, 6144)) : baseMemory
+    const requested = Number(input.memoryMb)
+    // Respect an explicit slider value; only fall back to the old modded
+    // headroom when the caller did not choose a memory size.
+    const memory = Number.isFinite(requested) && requested > 0
+      ? Math.min(32768, Math.max(1024, Math.round(requested)))
+      : isModded
+        ? Math.min(32768, Math.max(baseMemory, 6144))
+        : baseMemory
     const config = await this.instances.create(input, this.settingsStore.get(), {
       memoryMb: memory
     })
@@ -316,7 +336,29 @@ export class AppServices extends EventEmitter {
   }
 
   async updateInstance(id: string, patch: Partial<InstanceConfig>): Promise<InstanceSummary> {
-    const config = await this.instances.update(id, patch)
+    const current = await this.instances.get(id)
+    // Structured clone preserves own keys whose value is undefined; stripping
+    // them keeps a crafted `{ hosted: undefined }` from dropping the flag.
+    const nextPatch: Partial<InstanceConfig> = {}
+    for (const [key, value] of Object.entries(patch)) {
+      if (value !== undefined) nextPatch[key as keyof InstanceConfig] = value as never
+    }
+    if (current.hosted && nextPatch.port !== undefined && nextPatch.port !== current.port) {
+      throw new Error('Hosted server ports are managed automatically by Polaris.')
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(nextPatch, 'hosted') &&
+      Boolean(nextPatch.hosted) !== Boolean(current.hosted)
+    ) {
+      throw new Error('Hosted server mode cannot be changed after creation.')
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(nextPatch, 'kind') &&
+      nextPatch.kind !== current.kind
+    ) {
+      throw new Error('An instance cannot change between game and server.')
+    }
+    const config = await this.instances.update(id, nextPatch)
     return await this.summarize(config)
   }
 
@@ -359,6 +401,280 @@ export class AppServices extends EventEmitter {
         }
       }
     }
+  }
+
+  async hostedTools(): Promise<HostedTools> {
+    return await this.tunnels.probeTools()
+  }
+
+  private async hostedStatusFor(record: HostedRecord): Promise<HostedServerStatus> {
+    const tunnel = this.tunnels.snapshot(record.name)
+    let serverRunning = false
+    let localPort = record.localPort
+    let message = tunnel.message
+    try {
+      serverRunning = this.launcher.isRunning(record.instanceId)
+      const instance = await this.instances.get(record.instanceId)
+      if (instance.port) localPort = instance.port
+    } catch {
+      message = message || 'The server instance no longer exists.'
+    }
+    return {
+      routeName: record.name,
+      address: `${record.name}.embermc.site`,
+      instanceId: record.instanceId,
+      localPort,
+      remotePort: record.remotePort,
+      serverRunning,
+      tunnel: tunnel.state,
+      ...(message ? { message } : {})
+    }
+  }
+
+  async hostedStatus(owner: HostedOwner): Promise<HostedServerStatus[]> {
+    const records = (await this.hosted.list()).filter((record) => hostedOwnedBy(record, owner))
+    const statuses = await Promise.all(records.map((record) => this.hostedStatusFor(record)))
+    return statuses.sort((a, b) => a.routeName.localeCompare(b.routeName))
+  }
+
+  /**
+   * Create the local Fabric server, claim the public route, then start the
+   * server and its reverse tunnel. The route is claimed first so a name
+   * conflict fails before a multi-gigabyte download begins.
+   */
+  async hostedCreate(
+    account: { id: string; code: string; secret: string; token?: string },
+    input: CreateHostedServerInput
+  ): Promise<HostedServerStatus> {
+    const name = normalizeProxyName(input.name)
+    if (!PROXY_NAME_RE.test(name) || name.includes('--') || name.startsWith('xn--')) {
+      throw new Error('Choose a subdomain with 3-24 lowercase letters, numbers or hyphens.')
+    }
+    if (PROXY_RESERVED_NAMES.has(name)) throw new Error('That subdomain is reserved.')
+    if (!input.eulaAccepted) throw new Error('Accept the Minecraft EULA to start the server.')
+    const memoryMb = Math.round(Number(input.memoryMb))
+    if (!Number.isFinite(memoryMb) || memoryMb < 1024 || memoryMb > 32768) {
+      throw new Error('Memory must be between 1024 and 32768 MB.')
+    }
+    const mcVersion = String(input.mcVersion || '').trim()
+    if (!mcVersion) throw new Error('Choose a Minecraft version.')
+
+    const tools = await this.tunnels.probeTools()
+    if (!tools.available) throw new Error(tools.detail)
+    if (this.accounts.activeStored()?.friendCode !== account.code) {
+      throw new Error('Account changed. Try again.')
+    }
+    if (this.launcher.isRunning() || this.launcher.isPreparing()) {
+      throw new Error('Stop the running game or server before creating a hosted server.')
+    }
+    if (await this.hosted.get(name)) {
+      throw new Error('That address is already managed by this PC. Start or delete it from the address list.')
+    }
+
+    const key = await this.tunnels.ensureKey(name)
+    const route = await this.proxies.createHosted(account, name, key.publicKey)
+    if (route.kind !== 'hosted' || !route.remotePort) {
+      await this.proxies.remove(account, name).catch(() => undefined)
+      await this.tunnels.deleteKey(name)
+      throw new Error('The relay did not allocate a tunnel port.')
+    }
+
+    let instanceId = ''
+    try {
+      const localPort = await findFreePort()
+      const instance = await this.createInstance({
+        name: name,
+        mcVersion,
+        loader: 'fabric',
+        kind: 'server',
+        memoryMb,
+        packs: ['server'],
+        port: localPort,
+        eulaAccepted: true,
+        hosted: true
+      })
+      instanceId = instance.id
+      await this.instances.update(instance.id, { memoryMb }).catch(() => undefined)
+      try {
+        await this.applyPack(instance.id, 'server')
+      } catch (error) {
+        // The server is still usable without the optional performance pack.
+        this.logger.warn('Server pack could not be installed', String(error))
+      }
+      if (this.accounts.activeStored()?.friendCode !== account.code) {
+        await this.proxies.remove(account, name).catch(() => undefined)
+        await this.tunnels.deleteKey(name)
+        throw new Error('Account changed. The hosted address was removed.')
+      }
+      await this.hosted.add({
+        name,
+        instanceId: instance.id,
+        localPort,
+        remotePort: route.remotePort,
+        ownerCode: account.code,
+        ownerId: account.id,
+        createdAt: Date.now()
+      })
+    } catch (error) {
+      // No instance was created, so the claimed address must not be orphaned.
+      await this.proxies.remove(account, name).catch(() => undefined)
+      await this.tunnels.deleteKey(name)
+      throw error
+    }
+
+    try {
+      await this.launch(instanceId)
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error)
+      throw new Error(
+        `${name} was created, but the server could not start: ${detail}. ` +
+          'Fix the instance, then press Start in the address list.'
+      )
+    }
+
+    if (this.accounts.activeStored()?.friendCode !== account.code) {
+      throw new Error('Account changed. The tunnel was not started.')
+    }
+    await this.tunnels.start({
+      routeName: name,
+      instanceId,
+      localPort: (await this.hosted.get(name))!.localPort,
+      remotePort: route.remotePort,
+      keyPath: key.keyPath
+    })
+    if (!this.launcher.isRunning(instanceId)) {
+      await this.tunnels.stop(name)
+      throw new Error(
+        `${name} was created, but the server exited before the tunnel was ready. ` +
+          'Check the instance log, then press Start in the address list.'
+      )
+    }
+    const record = await this.hosted.get(name)
+    if (!record) throw new Error('The hosted server record could not be saved.')
+    return await this.hostedStatusFor(record)
+  }
+
+  /** Restart a hosted server and its tunnel after an app or server restart. */
+  async hostedStart(
+    account: { id: string; code: string; secret: string; token?: string },
+    name: string
+  ): Promise<HostedServerStatus> {
+    const normalized = normalizeProxyName(name)
+    const record = await this.hosted.get(normalized)
+    if (!record || !hostedOwnedBy(record, { id: account.id, code: account.code })) {
+      throw new Error('This hosted server is not managed by the active account.')
+    }
+    if (this.accounts.activeStored()?.friendCode !== account.code) {
+      throw new Error('Account changed. Try again.')
+    }
+    const key = await this.tunnels.existingKey(normalized)
+    if (!key) {
+      throw new Error('The tunnel key is missing. Delete this address and create it again.')
+    }
+
+    // Refresh the relay-assigned port; a recreated route may have a new one.
+    const list = await this.proxies.list(account)
+    const route = list.routes.find((entry) => entry.name === normalized && entry.kind === 'hosted')
+    if (!route || !route.remotePort) {
+      throw new Error('The public address no longer exists. Delete the local hosted entry and create it again.')
+    }
+    if (route.remotePort !== record.remotePort) {
+      await this.hosted.update(normalized, { remotePort: route.remotePort })
+    }
+
+    const instance = await this.instances.get(record.instanceId)
+    const localPort = instance.port ?? record.localPort
+    if (localPort !== record.localPort) {
+      await this.hosted.update(normalized, { localPort })
+    }
+
+    if (!this.launcher.isRunning(record.instanceId)) {
+      await this.launch(record.instanceId)
+    }
+    if (this.accounts.activeStored()?.friendCode !== account.code) {
+      throw new Error('Account changed. The tunnel was not started.')
+    }
+    await this.tunnels.start({
+      routeName: normalized,
+      instanceId: record.instanceId,
+      localPort,
+      remotePort: route.remotePort,
+      keyPath: key.keyPath
+    })
+    if (!this.launcher.isRunning(record.instanceId)) {
+      await this.tunnels.stop(normalized)
+      throw new Error('The server exited before the tunnel was ready. Check its log, then try again.')
+    }
+    const updated = await this.hosted.get(normalized)
+    return await this.hostedStatusFor(updated ?? record)
+  }
+
+  /** Stop the tunnel first, then ask the dedicated server to save and exit. */
+  async hostedStop(owner: HostedOwner, instanceId: string): Promise<void> {
+    const records = (await this.hosted.list()).filter(
+      (record) => record.instanceId === instanceId && hostedOwnedBy(record, owner)
+    )
+    if (records.length === 0) {
+      throw new Error('No hosted server is managed by the active account.')
+    }
+    await Promise.all(records.map((record) => this.tunnels.stop(record.name)))
+    if (this.launcher.isRunning(instanceId)) await this.launcher.stop()
+  }
+
+  /**
+   * Stop one hosted tunnel before its route is deleted. `force` is used only
+   * after the Worker confirmed the delete, which proves the same Minecraft
+   * identity owns the route even if the local account id changed.
+   */
+  async hostedStopRoute(name: string, owner: HostedOwner, force = false): Promise<boolean> {
+    const record = await this.hosted.get(normalizeProxyName(name))
+    if (!record) return false
+    if (!force && !hostedOwnedBy(record, owner)) return false
+    await this.tunnels.stop(record.name)
+    return true
+  }
+
+  /** Stop every hosted tunnel and server owned by an account. */
+  async hostedStopAll(owner: HostedOwner): Promise<void> {
+    const records = (await this.hosted.list()).filter((record) => hostedOwnedBy(record, owner))
+    if (records.length === 0) return
+    await Promise.all(records.map((record) => this.tunnels.stop(record.name)))
+    const running = this.launcher.getState().instanceId
+    if (running && records.some((record) => record.instanceId === running)) {
+      await this.launcher.stop()
+    }
+  }
+
+  /**
+   * Delete only the local tunnel state for a removed address. The Minecraft
+   * server files and process are left untouched. Without `force`, the local
+   * record must belong to the caller; `force` is used after a Worker-confirmed
+   * delete.
+   */
+  async hostedForget(name: string, owner: HostedOwner, force = false): Promise<void> {
+    const normalized = normalizeProxyName(name)
+    const record = await this.hosted.get(normalized)
+    if (!record) return
+    if (!force && !hostedOwnedBy(record, owner)) return
+    await this.tunnels.stop(normalized)
+    await this.hosted.remove(normalized)
+    await this.tunnels.deleteKey(normalized)
+  }
+
+  /** Remove every local hosted record and key for an account being deleted. */
+  async hostedForgetAll(owner: HostedOwner): Promise<void> {
+    const records = (await this.hosted.list()).filter((record) => hostedOwnedBy(record, owner))
+    await Promise.all(
+      records.map(async (record) => {
+        await this.tunnels.stop(record.name)
+        await this.hosted.remove(record.name)
+        await this.tunnels.deleteKey(record.name)
+      })
+    )
+  }
+
+  async hostedShutdown(): Promise<void> {
+    await this.tunnels.stopAll()
   }
 
   async searchMods(
@@ -563,6 +879,9 @@ export class AppServices extends EventEmitter {
     const clean = name.trim()
     if (!/^[A-Za-z0-9_]{3,16}$/.test(clean)) throw new Error('Username must be 3–16 characters: letters, numbers or underscore.')
     const previous = this.accounts.activeStored()
+    if (previous && previous.friendCode) {
+      await this.hostedStopAll({ id: previous.id, code: previous.friendCode })
+    }
     await this.accounts.add(offlineAccount(clean))
     if (previous && previous.friendCode && previous.friendSecret) {
       this.chat.stop()
@@ -573,6 +892,11 @@ export class AppServices extends EventEmitter {
 
   async setActiveAccount(id: string): Promise<AccountSnapshot> {
     const previous = this.accounts.activeStored()
+    // Hosted servers are tied to the account that claimed them. Stop their
+    // tunnels before the UI can no longer see or control them.
+    if (previous && previous.id !== id && previous.friendCode) {
+      await this.hostedStopAll({ id: previous.id, code: previous.friendCode })
+    }
     await this.accounts.setActive(id)
     if (previous && previous.id !== id) {
       this.chat.stop()
@@ -587,6 +911,11 @@ export class AppServices extends EventEmitter {
     const removed = this.accounts.stored(id)
     const wasActive = this.accounts.activeStored()?.id === id
     if (wasActive) this.chat.stop()
+    if (removed?.friendCode) {
+      // Stop local tunnels before revoking their routes so a released port is
+      // never left bound by an orphaned SSH process.
+      await this.hostedStopAll({ id: removed.id, code: removed.friendCode })
+    }
     if (removed?.type === 'microsoft' && removed.friendCode && removed.friendSecret) {
       // Proxy routes are keyed to the verified Minecraft UUID, so dropping the
       // local account does not revoke them. Delete them while the token is
@@ -611,6 +940,9 @@ export class AppServices extends EventEmitter {
         })
       ])
     }
+    if (removed?.friendCode) {
+      await this.hostedForgetAll({ id: removed.id, code: removed.friendCode })
+    }
     await this.accounts.remove(id)
     if (removed?.friendCode && removed.friendSecret) {
       await this.friends.revokeChat({ code: removed.friendCode, secret: removed.friendSecret })
@@ -625,6 +957,9 @@ export class AppServices extends EventEmitter {
       onDeviceCode: (info) => this.emit('device-code', info),
       onAccount: (account) => {
         this.chat.stop()
+        if (previous?.friendCode && previous.id !== account.id) {
+          void this.hostedStopAll({ id: previous.id, code: previous.friendCode }).catch(() => undefined)
+        }
         if (previous && previous.friendCode && previous.friendSecret) {
           void this.friends.revokeChat({ code: previous.friendCode, secret: previous.friendSecret })
         }
@@ -868,8 +1203,11 @@ export class AppServices extends EventEmitter {
     }
 
     // Give the IPC reply time to reach the renderer, then hand the app over
-    // to the installer. The helper waits for this process to exit before it
-    // touches the installation directory.
+    // to the installer. Stop tunnels first: the update helper hard-exits this
+    // process, and an orphaned SSH child would keep a public listener alive.
+    await this.hostedShutdown().catch((error) => {
+      this.logger.warn('Could not stop hosted tunnels before update', String(error))
+    })
     this.updateHandoffVersion = info.latestVersion
     setTimeout(() => {
       app.quit()

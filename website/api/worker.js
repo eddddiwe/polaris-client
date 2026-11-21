@@ -64,10 +64,19 @@ const MAX_FEEDBACK_BODY_BYTES = 12 * 1024
 // ---------- Public Minecraft proxies ----------
 const PROXY_DOMAIN = 'embermc.site'
 const PROXY_MAX_ROUTES = 5
+const HOSTED_MAX_ROUTES = 3
 const MAX_TOTAL_ROUTES = 2000
 const RELAY_HEARTBEAT_TTL_SECONDS = 120
 const RELAY_HEARTBEAT_FRESH_MS = 90_000
 const PROXY_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{1,22}[a-z0-9])$/
+// Hosted servers are reached through an SSH reverse tunnel. The relay owns the
+// gateway address and only accepts ports from this fixed range, so a hosted
+// route can never point at an arbitrary service.
+const HOSTED_TUNNEL_GATEWAY = '172.28.0.1'
+const HOSTED_PORT_MIN = 30000
+const HOSTED_PORT_MAX = 30099
+const HOSTED_RETIRE_MS = 5 * 60_000
+const HOSTED_KEY_RE = /^ssh-ed25519 ([A-Za-z0-9+/]{68})$/
 const PROXY_HOSTNAME_RE =
   /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 const PROXY_IPV4_RE =
@@ -211,6 +220,27 @@ async function relayReady(kv, env) {
   }
 }
 
+/**
+ * The relay probes unassigned tunnel ports and reports listeners it can still
+ * reach. Never allocate one of those: a deleted route's SSH session may still
+ * be bound until the relay reaps it.
+ */
+async function relayBusyPorts(kv) {
+  const raw = await kv.get('relay:busyPorts')
+  if (!raw) return []
+  try {
+    const data = JSON.parse(raw)
+    if (!Array.isArray(data?.ports)) return []
+    if (Date.now() - Number(data?.at || 0) > RELAY_HEARTBEAT_FRESH_MS) return []
+    return data.ports.filter(
+      (port) =>
+        Number.isInteger(port) && port >= HOSTED_PORT_MIN && port <= HOSTED_PORT_MAX
+    )
+  } catch {
+    return []
+  }
+}
+
 function normalizeProxyName(value) {
   return String(value || '')
     .trim()
@@ -276,14 +306,67 @@ function proxyTargetError(name, host, port) {
   return ''
 }
 
+/** Name-only validation for routes whose backend is supplied by the relay. */
+function hostedNameSyntaxError(name) {
+  if (!PROXY_NAME_RE.test(name)) return 'Invalid proxy name.'
+  if (name.includes('--') || name.startsWith('xn--')) return 'Invalid proxy name.'
+  return ''
+}
+
+function hostedNameError(name) {
+  const invalid = hostedNameSyntaxError(name)
+  if (invalid) return invalid
+  if (PROXY_RESERVED_NAMES.has(name)) return 'That name is reserved.'
+  return ''
+}
+
+/**
+ * The launcher sends an OpenSSH ed25519 key without a comment. Validate the
+ * wire format instead of trusting the prefix, so a malformed line cannot be
+ * written into the relay's authorized_keys file.
+ */
+function normalizeHostedKey(value) {
+  const key = String(value || '').trim()
+  const match = HOSTED_KEY_RE.exec(key)
+  if (!match) return ''
+  try {
+    const raw = atob(match[1])
+    if (raw.length !== 51) return ''
+    const algorithmLength = (raw.charCodeAt(0) << 24) | (raw.charCodeAt(1) << 16) | (raw.charCodeAt(2) << 8) | raw.charCodeAt(3)
+    const keyLength = (raw.charCodeAt(15) << 24) | (raw.charCodeAt(16) << 16) | (raw.charCodeAt(17) << 8) | raw.charCodeAt(18)
+    if (algorithmLength !== 11 || raw.slice(4, 15) !== 'ssh-ed25519') return ''
+    if (keyLength !== 32 || raw.length !== 19 + keyLength) return ''
+    return `ssh-ed25519 ${match[1]}`
+  } catch {
+    return ''
+  }
+}
+
 function publicProxy(record) {
+  const hosted = record.kind === 'hosted'
   return {
     name: record.name,
     address: `${record.name}.${PROXY_DOMAIN}`,
-    host: record.host,
-    port: record.port,
+    ...(hosted
+      ? { kind: 'hosted', remotePort: record.remotePort }
+      : { host: record.host, port: record.port }),
     createdAt: record.createdAt
   }
+}
+
+/** Relay-only fields. Never send the tunnel public key to an account client. */
+function relayProxy(record) {
+  if (record.kind === 'hosted') {
+    return {
+      name: record.name,
+      address: `${record.name}.${PROXY_DOMAIN}`,
+      kind: 'hosted',
+      remotePort: record.remotePort,
+      publicKey: record.publicKey,
+      createdAt: record.createdAt
+    }
+  }
+  return publicProxy(record)
 }
 
 const MC_AUTH_KEYS_CACHE = 'mc:authkeys'
@@ -947,9 +1030,32 @@ export default {
         limitOrThrow(request, 'proxy-heartbeat', 120, 60_000)
         if (!relaySecret(env)) return fail(503, 'Relay is not configured')
         if (!(await isRelayRequest(request, env))) return fail(401, 'Authentication required')
+        let body = {}
+        try {
+          body = await readJson(request)
+        } catch {
+          // Older relays send no body.
+        }
+        const busyPorts = Array.isArray(body?.busyPorts)
+          ? [
+              ...new Set(
+                body.busyPorts.filter(
+                  (port) =>
+                    Number.isInteger(port) &&
+                    port >= HOSTED_PORT_MIN &&
+                    port <= HOSTED_PORT_MAX
+                )
+              )
+            ].slice(0, 100)
+          : []
         await kv.put('relay:heartbeat', JSON.stringify({ at: Date.now() }), {
           expirationTtl: RELAY_HEARTBEAT_TTL_SECONDS
         })
+        await kv.put(
+          'relay:busyPorts',
+          JSON.stringify({ at: Date.now(), ports: busyPorts }),
+          { expirationTtl: RELAY_HEARTBEAT_TTL_SECONDS }
+        )
         return json({ ok: true })
       }
 
@@ -1281,19 +1387,34 @@ export default {
         }
         const body = await readJson(request)
         const name = normalizeProxyName(body.name)
-        const host = normalizeProxyHost(body.host)
-        const port = Number(body.port)
-        const invalid = proxyTargetError(name, host, port)
-        if (invalid) return fail(400, invalid)
+        const kind = body.kind === 'hosted' ? 'hosted' : 'proxy'
+        let host = ''
+        let port = 0
+        let publicKey = ''
+        if (kind === 'hosted') {
+          const invalidName = hostedNameError(name)
+          if (invalidName) return fail(400, invalidName)
+          publicKey = normalizeHostedKey(body.publicKey)
+          if (!publicKey) return fail(400, 'Invalid tunnel public key.')
+        } else {
+          host = normalizeProxyHost(body.host)
+          port = Number(body.port)
+          const invalid = proxyTargetError(name, host, port)
+          if (invalid) return fail(400, invalid)
+        }
         const registry = proxyRegistry(env)
         if (!registry) return fail(503, 'Proxy service is not configured')
+        const busyPorts = kind === 'hosted' ? await relayBusyPorts(kv) : []
         const response = await registry.fetch('https://proxy.internal/claim', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             name,
+            kind,
             host,
             port,
+            publicKey,
+            busyPorts,
             ownerUuid: proxyOwnerUuid
           })
         })
@@ -1618,12 +1739,24 @@ export class ProxyRegistry {
       return fail(400, 'Invalid request')
     }
     const name = normalizeProxyName(body?.name)
-    const host = normalizeProxyHost(body?.host)
-    const port = Number(body?.port)
     const ownerUuid = normalizeUuid(body?.ownerUuid)
-    const invalid = proxyTargetError(name, host, port)
+    const kind = body?.kind === 'hosted' ? 'hosted' : 'proxy'
     if (!ownerUuid) return fail(400, 'Invalid owner')
-    if (invalid) return fail(400, invalid)
+
+    let host = ''
+    let port = 0
+    let publicKey = ''
+    if (kind === 'hosted') {
+      const invalid = hostedNameError(name)
+      if (invalid) return fail(400, invalid)
+      publicKey = normalizeHostedKey(body?.publicKey)
+      if (!publicKey) return fail(400, 'Invalid tunnel public key.')
+    } else {
+      host = normalizeProxyHost(body?.host)
+      port = Number(body?.port)
+      const invalid = proxyTargetError(name, host, port)
+      if (invalid) return fail(400, invalid)
+    }
 
     const result = await this.state.storage.transaction(async (txn) => {
       if (await txn.get(`route:${name}`)) {
@@ -1653,7 +1786,76 @@ export class ProxyRegistry {
         return { status: 409, error: `You can create up to ${PROXY_MAX_ROUTES} proxies.` }
       }
 
-      const record = { name, host, port, ownerUuid, createdAt: Date.now() }
+      let record
+      if (kind === 'hosted') {
+        const hostedOwned = live.filter(
+          (entry) => records.get(`route:${entry}`)?.kind === 'hosted'
+        )
+        if (hostedOwned.length >= HOSTED_MAX_ROUTES) {
+          return {
+            status: 409,
+            error: `You can host up to ${HOSTED_MAX_ROUTES} servers on this PC.`
+          }
+        }
+
+        // One allocated port and one key per hosted route. Scanning the
+        // registry (not a counter) keeps allocation correct after a delete.
+        const all = await txn.list({ prefix: 'route:' })
+        const usedPorts = new Set()
+        for (const existing of all.values()) {
+          if (existing?.kind !== 'hosted') continue
+          if (existing.publicKey === publicKey) {
+            return { status: 409, error: 'That tunnel key is already registered.' }
+          }
+          usedPorts.add(Number(existing.remotePort))
+        }
+
+        // A deleted route's SSH session can outlive the key removal. Keep its
+        // port out of circulation for a cooling-off period, and also skip any
+        // port the relay reports as still listening.
+        const now = Date.now()
+        const retired = await txn.list({ prefix: 'retired:' })
+        for (const [key, at] of retired) {
+          const port = Number(key.slice('retired:'.length))
+          if (!Number.isInteger(port)) {
+            await txn.delete(key)
+            continue
+          }
+          if (now - Number(at) < HOSTED_RETIRE_MS) usedPorts.add(port)
+          else await txn.delete(key)
+        }
+        const busyPorts = new Set(
+          (Array.isArray(body?.busyPorts) ? body.busyPorts : []).filter(
+            (port) =>
+              Number.isInteger(port) && port >= HOSTED_PORT_MIN && port <= HOSTED_PORT_MAX
+          )
+        )
+
+        let remotePort = 0
+        for (let candidate = HOSTED_PORT_MIN; candidate <= HOSTED_PORT_MAX; candidate += 1) {
+          if (!usedPorts.has(candidate) && !busyPorts.has(candidate)) {
+            remotePort = candidate
+            break
+          }
+        }
+        if (!remotePort) {
+          return { status: 503, error: 'No tunnel ports are available. Try again later.' }
+        }
+        await txn.delete(`retired:${remotePort}`)
+        record = {
+          name,
+          kind: 'hosted',
+          host: HOSTED_TUNNEL_GATEWAY,
+          port: remotePort,
+          remotePort,
+          publicKey,
+          ownerUuid,
+          createdAt: Date.now()
+        }
+      } else {
+        record = { name, kind: 'proxy', host, port, ownerUuid, createdAt: Date.now() }
+      }
+
       await txn.put(`route:${name}`, record)
       await txn.put(`owner:${ownerUuid}`, [...live, name])
       await txn.put('meta:count', count + 1)
@@ -1705,6 +1907,10 @@ export class ProxyRegistry {
         return { status: 404, error: 'No proxy with that name.' }
       }
       await txn.delete(`route:${name}`)
+      if (record.kind === 'hosted' && Number.isInteger(record.remotePort)) {
+        // Quarantine the port until any surviving SSH session is reaped.
+        await txn.put(`retired:${record.remotePort}`, Date.now())
+      }
       const ownedRaw = await txn.get(`owner:${ownerUuid}`)
       const owned = Array.isArray(ownedRaw) ? ownedRaw.filter((entry) => entry !== name) : []
       await txn.put(`owner:${ownerUuid}`, owned)
@@ -1721,9 +1927,26 @@ export class ProxyRegistry {
     const all = await this.state.storage.list({ prefix: 'route:' })
     const routes = []
     for (const record of all.values()) {
+      if (!record) continue
+      if (record.kind === 'hosted') {
+        // Hosted records carry the public key the relay writes into
+        // authorized_keys. Revalidate the exact target shape here so a corrupt
+        // or tampered record never reaches the relay.
+        if (
+          hostedNameSyntaxError(record.name) ||
+          !normalizeHostedKey(record.publicKey) ||
+          !Number.isInteger(record.remotePort) ||
+          record.remotePort < HOSTED_PORT_MIN ||
+          record.remotePort > HOSTED_PORT_MAX
+        ) {
+          continue
+        }
+        routes.push(relayProxy(record))
+        continue
+      }
       // Reserved names are a claim-time policy; an existing route must keep
       // working when that list grows unless its target became unsafe.
-      if (!record || proxyRouteError(record.name, record.host, record.port)) continue
+      if (proxyRouteError(record.name, record.host, record.port)) continue
       routes.push(publicProxy(record))
     }
     routes.sort((a, b) => a.name.localeCompare(b.name))

@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import {
+  authorizedKeysLine,
   buildMappings,
   canonicalAddress,
   canonicalIpv6,
   diffRoutes,
   isPublicAddress,
   mappedIpv4,
+  normalizeHostedRoute,
   normalizeRoute,
   parsePublicAddresses,
   withTimeout
 } from '../website/relay/lib.mjs'
+
+const ED25519_A =
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEL8Uket6u64L2nAWXWCGWNI/b0le3wxkxzIILEmDoDP'
+const ED25519_B =
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKaE1C2kJO31P9D3WbqDvnBP7uLJmsXQiBejiJlgdRHH'
 
 describe('relay address filtering', () => {
   it('accepts public addresses and rejects every reserved family', () => {
@@ -254,5 +261,82 @@ describe('relay route diff', () => {
     const current = new Map([['kept.embermc.site', '8.8.8.8:25565']])
     const { removals } = diffRoutes(desired, current, new Set(['kept.embermc.site']))
     expect(removals).toEqual([])
+  })
+})
+
+describe('relay hosted routes', () => {
+  it('accepts only an allocated tunnel port and a valid ed25519 key', () => {
+    expect(
+      normalizeHostedRoute({ name: 'leo', publicKey: ED25519_A, remotePort: 30000 })
+    ).toEqual({ name: 'leo', publicKey: ED25519_A, remotePort: 30000 })
+
+    for (const route of [
+      { name: 'leo', publicKey: ED25519_A, remotePort: 29999 },
+      { name: 'leo', publicKey: ED25519_A, remotePort: 30100 },
+      { name: 'leo', publicKey: ED25519_A, remotePort: 30000.5 },
+      { name: 'leo', publicKey: 'ssh-rsa AAAAB3NzaC1yc2E=', remotePort: 30000 },
+      { name: 'leo', publicKey: `${ED25519_A}\nssh-ed25519 breakout`, remotePort: 30000 },
+      { name: 'bad--name', publicKey: ED25519_A, remotePort: 30000 }
+    ]) {
+      expect(normalizeHostedRoute(route)).toBeNull()
+    }
+  })
+
+  it('maps hosted routes to the fixed tunnel gateway without DNS', async () => {
+    let resolutions = 0
+    const { mappings, skipped, tunnelKeys } = await buildMappings(
+      [
+        { name: 'leo', kind: 'hosted', publicKey: ED25519_A, remotePort: 30000 },
+        { name: 'ada', kind: 'hosted', publicKey: ED25519_B, remotePort: 30001 },
+        { name: 'proxy', host: '1.1.1.1', port: 25565 }
+      ],
+      async (host) => {
+        resolutions += 1
+        return [host]
+      }
+    )
+
+    expect(resolutions).toBe(1)
+    expect(mappings).toEqual({
+      'leo.embermc.site': '172.28.0.1:30000',
+      'ada.embermc.site': '172.28.0.1:30001',
+      'proxy.embermc.site': '1.1.1.1:25565'
+    })
+    expect(skipped).toEqual([])
+    expect(tunnelKeys).toEqual([
+      { name: 'leo', publicKey: ED25519_A, remotePort: 30000 },
+      { name: 'ada', publicKey: ED25519_B, remotePort: 30001 }
+    ])
+  })
+
+  it('rejects duplicate keys and ports instead of writing ambiguous access', async () => {
+    const { mappings, skipped, tunnelKeys } = await buildMappings(
+      [
+        { name: 'one', kind: 'hosted', publicKey: ED25519_A, remotePort: 30000 },
+        { name: 'two', kind: 'hosted', publicKey: ED25519_A, remotePort: 30001 },
+        { name: 'three', kind: 'hosted', publicKey: ED25519_B, remotePort: 30000 },
+        { name: 'four', kind: 'hosted', publicKey: ED25519_B, remotePort: 30002 }
+      ],
+      async () => []
+    )
+
+    expect(mappings).toEqual({
+      'one.embermc.site': '172.28.0.1:30000',
+      'four.embermc.site': '172.28.0.1:30002'
+    })
+    expect(tunnelKeys.map((key) => key.name)).toEqual(['one', 'four'])
+    expect(skipped).toEqual([
+      { name: 'two', reason: 'duplicate-key' },
+      { name: 'three', reason: 'duplicate-port' }
+    ])
+  })
+
+  it('writes one restricted authorized_keys line per tunnel', () => {
+    const line = authorizedKeysLine({ name: 'leo', publicKey: ED25519_A, remotePort: 30000 })
+    expect(line).toBe(
+      `no-agent-forwarding,no-pty,no-user-rc,no-X11-forwarding,permitlisten="172.28.0.1:30000" ${ED25519_A} polaris-leo`
+    )
+    expect(line).not.toContain('\n')
+    expect(line).not.toContain('restrict')
   })
 })
