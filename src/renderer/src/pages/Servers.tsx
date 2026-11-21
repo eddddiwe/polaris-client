@@ -11,6 +11,7 @@ import {
 import { errorMessage, formatRelative, useApp } from '../context'
 import { Icon } from '../components/Icons'
 import { EmptyState } from '../components/Feedback'
+import { createButtonState } from './serversState'
 
 export function ServersPage(): JSX.Element {
   const { api, boot, toast, confirm, openAccount } = useApp()
@@ -28,9 +29,13 @@ export function ServersPage(): JSX.Element {
   const [host, setHost] = useState('')
   const [port, setPort] = useState(String(PROXY_DEFAULT_PORT))
   const [creating, setCreating] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
-  const [copied, setCopied] = useState<string | null>(null)
+  const [copied, setCopied] = useState<{ address: string; nonce: number } | null>(null)
   const requestSeq = useRef(0)
+  const mutationSeq = useRef(0)
+  const copyNonce = useRef(0)
+  const confirmingDelete = useRef(false)
   const accountRef = useRef(accountId)
   accountRef.current = accountId
 
@@ -38,22 +43,37 @@ export function ServersPage(): JSX.Element {
     async (silent = false): Promise<void> => {
       const seq = ++requestSeq.current
       const requestAccount = accountId
+      const mutation = mutationSeq.current
       if (!canUse) {
         setRoutes([])
         setRelayReady(null)
         setError(null)
         setLoading(false)
+        setRefreshing(false)
         return
       }
       if (!silent) setLoading(true)
+      else setRefreshing(true)
       try {
         const list = await api.proxiesList()
-        if (seq !== requestSeq.current || requestAccount !== accountRef.current) return
+        if (
+          seq !== requestSeq.current ||
+          requestAccount !== accountRef.current ||
+          mutation !== mutationSeq.current
+        ) {
+          return
+        }
         setRoutes(list.routes)
         setRelayReady(list.relayReady)
         setError(null)
       } catch (err) {
-        if (seq !== requestSeq.current || requestAccount !== accountRef.current) return
+        if (
+          seq !== requestSeq.current ||
+          requestAccount !== accountRef.current ||
+          mutation !== mutationSeq.current
+        ) {
+          return
+        }
         setError(errorMessage(err))
         // A failed load tells us nothing about relay readiness. Leave it
         // unknown so the form is disabled without claiming the relay is down.
@@ -61,6 +81,7 @@ export function ServersPage(): JSX.Element {
       } finally {
         if (seq === requestSeq.current && requestAccount === accountRef.current) {
           setLoading(false)
+          setRefreshing(false)
         }
       }
     },
@@ -73,6 +94,7 @@ export function ServersPage(): JSX.Element {
     setRoutes([])
     setRelayReady(null)
     setError(null)
+    setRefreshing(false)
     void refresh()
     return () => {
       // Invalidate an in-flight list when the page unmounts or the account changes.
@@ -87,13 +109,17 @@ export function ServersPage(): JSX.Element {
   }, [copied])
 
   const previewName = normalizeProxyName(name) || 'yourname'
-  const previewPort = Number(port)
+  const previewPort = port.trim() ? Number(port) : PROXY_DEFAULT_PORT
+  const displayPort = previewPort >= 1 ? previewPort : PROXY_DEFAULT_PORT
   const atLimit = routes.length >= PROXY_MAX_ROUTES
-  const disabled = atLimit || creating || relayReady !== true || loading
+  const disabled = atLimit || creating || relayReady !== true
+  const createState = createButtonState({ creating, loading, relayReady, atLimit })
+  const isMicrosoft = active?.type === 'microsoft'
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
-    if (creating || relayReady !== true) return
+    if (creating || relayReady !== true || atLimit) return
+    const requestAccount = accountId
     const input = { name: normalizeProxyName(name), host: host.trim().toLowerCase(), port: previewPort }
     const validation = validateProxyInput(input)
     if (validation) {
@@ -103,44 +129,60 @@ export function ServersPage(): JSX.Element {
     setCreating(true)
     try {
       const route = await api.proxiesCreate(input)
-      setRoutes((current) => [...current.filter((item) => item.name !== route.name), route].sort((a, b) => a.name.localeCompare(b.name)))
+      if (accountRef.current !== requestAccount) return
+      mutationSeq.current += 1
+      setRoutes((current) =>
+        [...current.filter((item) => item.name !== route.name), route].sort((a, b) =>
+          a.name.localeCompare(b.name)
+        )
+      )
       setName('')
       setHost('')
       setPort(String(PROXY_DEFAULT_PORT))
       setError(null)
       toast(`${route.address} created. The relay will pick it up within 30 seconds.`, 'success')
+      void refresh(true)
     } catch (err) {
-      toast(errorMessage(err), 'error')
+      if (accountRef.current === requestAccount) toast(errorMessage(err), 'error')
     } finally {
       setCreating(false)
     }
   }
 
   const remove = async (route: ProxyRoute): Promise<void> => {
-    if (deleting) return
-    const confirmed = await confirm({
-      title: 'Delete proxy?',
-      message: `${route.address} will stop working within about 30 seconds. Your Minecraft server keeps running and is not changed.`,
-      confirmLabel: 'Delete proxy',
-      danger: true
-    })
-    if (!confirmed) return
-    setDeleting(route.name)
+    if (deleting || confirmingDelete.current) return
+    const requestAccount = accountId
+    confirmingDelete.current = true
     try {
-      await api.proxiesRemove(route.name)
-      setRoutes((current) => current.filter((item) => item.name !== route.name))
-      toast('Proxy deleted')
-    } catch (err) {
-      toast(errorMessage(err), 'error')
+      const confirmed = await confirm({
+        title: 'Delete proxy?',
+        message: `${route.address} will stop working within about 30 seconds. Your Minecraft server keeps running and is not changed.`,
+        confirmLabel: 'Delete proxy',
+        danger: true
+      })
+      if (!confirmed || accountRef.current !== requestAccount) return
+      setDeleting(route.name)
+      try {
+        await api.proxiesRemove(route.name)
+        if (accountRef.current !== requestAccount) return
+        mutationSeq.current += 1
+        setRoutes((current) => current.filter((item) => item.name !== route.name))
+        toast('Proxy deleted')
+        void refresh(true)
+      } catch (err) {
+        if (accountRef.current === requestAccount) toast(errorMessage(err), 'error')
+      } finally {
+        setDeleting(null)
+      }
     } finally {
-      setDeleting(null)
+      confirmingDelete.current = false
     }
   }
 
   const copy = async (address: string): Promise<void> => {
     try {
       await navigator.clipboard.writeText(address)
-      setCopied(address)
+      setCopied({ address, nonce: ++copyNonce.current })
     } catch {
       toast('Could not copy to clipboard', 'error')
     }
@@ -158,8 +200,17 @@ export function ServersPage(): JSX.Element {
         </div>
         {canUse && (
           <div className="page-actions">
-            <button className="btn btn-ghost" onClick={() => void refresh()} disabled={loading}>
-              <Icon name="refresh" size={15} /> Refresh
+            <button
+              className="btn btn-ghost"
+              onClick={() => void refresh(true)}
+              disabled={loading || refreshing || creating || deleting !== null}
+            >
+              {refreshing ? (
+                <span className="spinner spinner-sm" />
+              ) : (
+                <Icon name="refresh" size={15} />
+              )}{' '}
+              Refresh
             </button>
           </div>
         )}
@@ -170,13 +221,15 @@ export function ServersPage(): JSX.Element {
           icon="server"
           title="Sign in to create a proxy"
           body={
-            active?.type === 'offline'
-              ? 'Offline accounts are local-only. Sign in with Microsoft so Polaris can tie proxy names to an account you own.'
-              : 'Proxy addresses are tied to your Polaris account. Add a Microsoft account to claim a name.'
+            isMicrosoft
+              ? 'This Microsoft account has no Polaris profile yet. Sign in again to create one.'
+              : active?.type === 'offline'
+                ? 'Offline accounts are local-only. Sign in with Microsoft so Polaris can tie proxy names to an account you own.'
+                : 'Proxy addresses are tied to your Polaris account. Add a Microsoft account to claim a name.'
           }
           action={
             <button className="btn btn-primary" onClick={openAccount}>
-              <Icon name="user" size={15} /> Add account
+              <Icon name="user" size={15} /> {isMicrosoft ? 'Sign in again' : 'Add account'}
             </button>
           }
         />
@@ -191,35 +244,63 @@ export function ServersPage(): JSX.Element {
                 </div>
                 <span className="panel-hint">
                   {routes.length}/{PROXY_MAX_ROUTES}
+                  <span className="sr-only"> addresses used</span>
                 </span>
               </div>
 
-              {!loading && !error && relayReady === false && (
-                <div className="proxy-notice" role="status">
+              {!loading && relayReady !== true && (
+                <div className="proxy-notice">
                   <Icon name="info" size={14} />
-                  <span>
-                    New addresses are disabled until the relay reports in. Existing addresses may keep working.
+                  <span role="status">
+                    {error
+                      ? 'Relay status is unavailable. Check again.'
+                      : relayReady === false
+                        ? 'New addresses are disabled until the relay reports in. Existing addresses may keep working.'
+                        : 'Relay status is unavailable.'}
                   </span>
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => void refresh(true)}
+                    disabled={refreshing}
+                  >
+                    Check again
+                  </button>
                 </div>
               )}
 
               <form onSubmit={(event) => void submit(event)}>
+                <div className="field">
+                  <label htmlFor="proxy-name">Subdomain</label>
+                  <div className="proxy-name-field">
+                    <input
+                      id="proxy-name"
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      placeholder="myserver"
+                      autoComplete="off"
+                      spellCheck={false}
+                      maxLength={40}
+                      disabled={disabled}
+                      aria-describedby="proxy-preview"
+                    />
+                    <span>.{PROXY_DOMAIN}</span>
+                  </div>
+                </div>
+
                 <div className="form-grid">
                   <div className="field">
-                    <label htmlFor="proxy-name">Subdomain</label>
-                    <div className="proxy-name-field">
-                      <input
-                        id="proxy-name"
-                        value={name}
-                        onChange={(event) => setName(event.target.value)}
-                        placeholder="myserver"
-                        autoComplete="off"
-                        spellCheck={false}
-                        maxLength={40}
-                        disabled={disabled}
-                      />
-                      <span>.{PROXY_DOMAIN}</span>
-                    </div>
+                    <label htmlFor="proxy-host">Server IP or hostname</label>
+                    <input
+                      id="proxy-host"
+                      value={host}
+                      onChange={(event) => setHost(event.target.value)}
+                      placeholder="play.example.com"
+                      autoComplete="off"
+                      spellCheck={false}
+                      maxLength={253}
+                      disabled={disabled}
+                      aria-describedby="proxy-preview"
+                    />
                   </div>
                   <div className="field">
                     <label htmlFor="proxy-port">Server port</label>
@@ -234,43 +315,25 @@ export function ServersPage(): JSX.Element {
                     />
                   </div>
                 </div>
+                <span className="hint">
+                  Use the address your Minecraft server listens on. IPv4 and hostnames are supported.
+                </span>
 
-                <div className="field">
-                  <label htmlFor="proxy-host">Server IP or hostname</label>
-                  <input
-                    id="proxy-host"
-                    value={host}
-                    onChange={(event) => setHost(event.target.value)}
-                    placeholder="play.example.com"
-                    autoComplete="off"
-                    spellCheck={false}
-                    maxLength={253}
-                    disabled={disabled}
-                  />
-                  <span className="hint">Use the address your Minecraft server listens on. IPv4 and hostnames are supported.</span>
-                </div>
-
-                <div className="proxy-preview" aria-live="polite">
+                <div className="proxy-preview" id="proxy-preview">
                   <span className="eyebrow">Players join</span>
                   <strong>{proxyName(previewName)}</strong>
                   <span>
-                    {host.trim() ? `${host.trim()}:${previewPort || PROXY_DEFAULT_PORT}` : 'Your server IP and port'}
+                    {host.trim() ? `${host.trim()}:${displayPort}` : 'Your server IP and port'}
                   </span>
                 </div>
 
-                <button className="btn btn-primary proxy-submit" type="submit" disabled={disabled}>
+                <button
+                  className="btn btn-primary proxy-submit"
+                  type="submit"
+                  disabled={createState.disabled}
+                >
                   {creating ? <span className="spinner spinner-sm" /> : <Icon name="plus" size={15} />}
-                  {creating
-                    ? 'Creating...'
-                    : loading
-                      ? 'Checking relay...'
-                      : relayReady === false
-                        ? 'Relay not ready'
-                        : relayReady === null
-                          ? 'Relay status unavailable'
-                          : atLimit
-                            ? `Limit of ${PROXY_MAX_ROUTES} reached`
-                            : 'Create proxy'}
+                  {createState.label}
                 </button>
                 <p className="fine-print">
                   Java Edition only. The relay reads the Minecraft handshake, then forwards the raw TCP stream to your
@@ -286,7 +349,13 @@ export function ServersPage(): JSX.Element {
                   <span className="eyebrow">Your addresses</span>
                   <h2>Claimed names</h2>
                 </div>
-                <span className="panel-hint">{routes.length}</span>
+                <span className="panel-hint">
+                  {routes.length}
+                  <span className="sr-only"> claimed addresses</span>
+                </span>
+                {refreshing && routes.length > 0 && (
+                  <span className="spinner spinner-sm" title="Checking relay" />
+                )}
               </div>
 
               {error && (
@@ -295,7 +364,11 @@ export function ServersPage(): JSX.Element {
                 </div>
               )}
 
-              {loading ? (
+              <span role="status" className="sr-only" key={copied?.nonce ?? 0}>
+                {copied ? `${copied.address} copied` : ''}
+              </span>
+
+              {loading && routes.length === 0 ? (
                 <div className="proxy-empty">
                   <span className="spinner" /> Loading proxies...
                 </div>
@@ -308,14 +381,14 @@ export function ServersPage(): JSX.Element {
                   </div>
                 )
               ) : (
-                <div className="proxy-list">
+                <div className="proxy-list" role="list">
                   {routes.map((route) => (
-                    <div className="proxy-row" key={route.name}>
+                    <div className="proxy-row" key={route.name} role="listitem">
                       <span className="proxy-icon">
                         <Icon name="globe" size={16} />
                       </span>
                       <div className="proxy-copy">
-                        <strong>{route.address}</strong>
+                        <strong title={route.address}>{route.address}</strong>
                         <span>
                           {route.host}:{route.port} · added {formatRelative(route.createdAt)}
                         </span>
@@ -326,16 +399,23 @@ export function ServersPage(): JSX.Element {
                         title="Copy address"
                         onClick={() => void copy(route.address)}
                       >
-                        <Icon name={copied === route.address ? 'check' : 'copy'} size={14} />
+                        <Icon
+                          name={copied?.address === route.address ? 'check' : 'copy'}
+                          size={14}
+                        />
                       </button>
                       <button
                         className="icon-btn"
                         aria-label={`Delete ${route.address}`}
                         title="Delete proxy"
-                        disabled={deleting === route.name}
+                        disabled={deleting !== null}
                         onClick={() => void remove(route)}
                       >
-                        {deleting === route.name ? <span className="spinner spinner-sm" /> : <Icon name="trash" size={14} />}
+                        {deleting === route.name ? (
+                          <span className="spinner spinner-sm" />
+                        ) : (
+                          <Icon name="trash" size={14} />
+                        )}
                       </button>
                     </div>
                   ))}
@@ -348,7 +428,7 @@ export function ServersPage(): JSX.Element {
             <div className="panel-head">
               <div>
                 <span className="eyebrow">How it works</span>
-                <h2>One address, any host</h2>
+                <h2>One address, any public host</h2>
               </div>
             </div>
             <div className="proxy-steps">

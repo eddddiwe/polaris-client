@@ -71,8 +71,11 @@ export function useApp(): AppContextValue {
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message
-  return String(error)
+  const message = error instanceof Error ? error.message : String(error)
+  // Electron wraps every rejected ipcRenderer.invoke in this prefix. The user
+  // needs the service message, not the internal channel name.
+  const stripped = message.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
+  return stripped.trim() || message
 }
 
 /**

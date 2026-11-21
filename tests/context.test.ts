@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { beginRequest } from '../src/renderer/src/context'
+import { beginRequest, errorMessage } from '../src/renderer/src/context'
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -31,5 +31,19 @@ describe('beginRequest', () => {
     // bootstrap's instance scan and update check take different amounts of time.
     await Promise.all([refresh('stale', 20), refresh('fresh', 0)])
     expect(applied).toEqual(['fresh'])
+  })
+})
+
+describe('errorMessage', () => {
+  it('strips the Electron IPC wrapper from a rejected invoke', () => {
+    const error = new Error(
+      "Error invoking remote method 'proxies:list': Error: Proxy service is not configured"
+    )
+    expect(errorMessage(error)).toBe('Proxy service is not configured')
+  })
+
+  it('leaves plain errors and strings unchanged', () => {
+    expect(errorMessage(new Error('Could not reach the relay'))).toBe('Could not reach the relay')
+    expect(errorMessage('plain failure')).toBe('plain failure')
   })
 })

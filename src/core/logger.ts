@@ -1,7 +1,42 @@
-import { createWriteStream, existsSync, mkdirSync, type WriteStream } from 'node:fs'
+import {
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  type WriteStream
+} from 'node:fs'
 import { join } from 'node:path'
 
 type Level = 'info' | 'warn' | 'error' | 'debug'
+
+const MAX_LOG_BYTES = 5 * 1024 * 1024
+const MAX_LOG_BACKUPS = 3
+
+/**
+ * Rotate launcher.log at startup so a repeating warning cannot grow it
+ * without bound across restarts. A single long session is still bounded only
+ * by the next launch; the retired shard timer that caused the original flood
+ * is gone from this source.
+ */
+export function rotateLogFile(dir: string, maxBytes = MAX_LOG_BYTES): void {
+  const file = join(dir, 'launcher.log')
+  try {
+    if (statSync(file).size < maxBytes) return
+    rmSync(`${file}.${MAX_LOG_BACKUPS}`, { force: true })
+    for (let index = MAX_LOG_BACKUPS - 1; index >= 1; index -= 1) {
+      try {
+        renameSync(`${file}.${index}`, `${file}.${index + 1}`)
+      } catch {
+        // A missing intermediate backup is fine.
+      }
+    }
+    renameSync(file, `${file}.1`)
+  } catch {
+    // Logging must keep working even if rotation fails.
+  }
+}
 
 export class Logger {
   private stream?: WriteStream
@@ -10,6 +45,7 @@ export class Logger {
     if (!openSink) return
     try {
       mkdirSync(dir, { recursive: true })
+      rotateLogFile(dir)
       const stream = createWriteStream(join(dir, 'launcher.log'), { flags: 'a' })
       // A closed stdout or an unwritable log file must never turn into an
       // uncaught-exception loop, so stream failures only disable the sink.

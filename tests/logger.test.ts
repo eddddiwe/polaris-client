@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Logger } from '../src/core/logger'
+import { Logger, rotateLogFile } from '../src/core/logger'
 
 const dirs: string[] = []
 
@@ -22,6 +22,39 @@ async function readLog(dir: string): Promise<string> {
 
 afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
+describe('Logger rotation', () => {
+  it('rotates an oversized log and keeps bounded backups', async () => {
+    const dir = await makeLogDir()
+    const log = join(dir, 'launcher.log')
+    await writeFile(log, 'x'.repeat(64))
+
+    rotateLogFile(dir, 32)
+    await expect(readFile(`${log}.1`, 'utf8')).resolves.toBe('x'.repeat(64))
+
+    await writeFile(log, 'y'.repeat(64))
+    rotateLogFile(dir, 32)
+    await expect(readFile(`${log}.1`, 'utf8')).resolves.toBe('y'.repeat(64))
+    await expect(readFile(`${log}.2`, 'utf8')).resolves.toBe('x'.repeat(64))
+
+    // A fourth rotation must shift and cull, never create launcher.log.4.
+    for (let index = 0; index < 3; index += 1) {
+      await writeFile(log, String(index).repeat(64))
+      rotateLogFile(dir, 32)
+    }
+    await expect(stat(`${log}.4`)).rejects.toThrow()
+    await expect(readFile(`${log}.3`, 'utf8')).resolves.toHaveLength(64)
+  })
+
+  it('leaves a small log untouched', async () => {
+    const dir = await makeLogDir()
+    const log = join(dir, 'launcher.log')
+    await writeFile(log, 'small')
+
+    rotateLogFile(dir, 32)
+    await expect(readFile(log, 'utf8')).resolves.toBe('small')
+  })
 })
 
 describe('Logger error context', () => {
