@@ -1,6 +1,11 @@
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { InstanceConfig } from '../shared/types'
+import type { InstanceConfig, ServerProperties } from '../shared/types'
+import {
+  normalizeServerProperties,
+  parseServerProperties,
+  serializeServerProperties
+} from '../shared/serverProperties'
 import type { Paths } from './paths'
 import type { Downloader } from './http'
 import type { Logger } from './logger'
@@ -82,6 +87,67 @@ export class ServerService {
       this.progress.fail(taskId, label, message)
       throw error
     }
+  }
+
+  private readonly propertyQueues = new Map<string, Promise<void>>()
+
+  private propertiesPath(instance: InstanceConfig): string {
+    if (!isSafeSegment(instance.id)) throw new Error('Invalid instance id')
+    return join(this.paths.instances, instance.id, 'server.properties')
+  }
+
+  private withPropertyQueue<T>(file: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.propertyQueues.get(file) ?? Promise.resolve()
+    const run = previous.then(task, task)
+    const tail = run.then(
+      () => undefined,
+      () => undefined
+    )
+    this.propertyQueues.set(file, tail)
+    void tail.then(() => {
+      if (this.propertyQueues.get(file) === tail) this.propertyQueues.delete(file)
+    })
+    return run
+  }
+
+  /** Read the supported server.properties subset, falling back to defaults. */
+  async readProperties(instance: InstanceConfig): Promise<ServerProperties> {
+    try {
+      return parseServerProperties(await readFile(this.propertiesPath(instance), 'utf8'))
+    } catch (error) {
+      if (isMissingFile(error)) return parseServerProperties('')
+      throw error
+    }
+  }
+
+  /** Apply a validated patch while preserving comments and unknown keys. */
+  async updateProperties(
+    instance: InstanceConfig,
+    patch: Partial<ServerProperties>
+  ): Promise<ServerProperties> {
+    const file = this.propertiesPath(instance)
+    return await this.withPropertyQueue(file, async () => {
+      let current = ''
+      try {
+        current = await readFile(file, 'utf8')
+      } catch (error) {
+        if (!isMissingFile(error)) throw error
+        // A server that has not started yet has no properties file. Create the
+        // same tuned defaults the first launch would write, then patch them.
+        await this.writeDefaultProperties(join(this.paths.instances, instance.id), instance)
+        current = await readFile(file, 'utf8')
+      }
+      const next = normalizeServerProperties({
+        ...parseServerProperties(current),
+        ...patch
+      })
+      const changed = Object.keys(patch) as (keyof ServerProperties)[]
+      await writeTextAtomic(file, serializeServerProperties(current, next, changed))
+      // The serializer only touches the supported keys; enforce the hosted
+      // loopback binding again in case the file was hand-edited.
+      if (instance.hosted) await this.ensureLoopbackBinding(file)
+      return next
+    })
   }
 
   /**
@@ -193,4 +259,8 @@ async function isUsableJar(path: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+function isMissingFile(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT'
 }

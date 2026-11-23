@@ -47,6 +47,8 @@ export const IPC = {
   settingsDownloadJava: 'settings:downloadJava',
   settingsSnapshot: 'settings:snapshot',
   serverCommand: 'server:command',
+  serverPropertiesGet: 'server:properties:get',
+  serverPropertiesUpdate: 'server:properties:update',
   checkForUpdates: 'app:checkForUpdates',
   installUpdate: 'app:installUpdate',
   importMrpack: 'app:importMrpack',

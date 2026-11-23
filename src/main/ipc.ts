@@ -6,7 +6,7 @@ import { IPC } from '../shared/ipc'
 import { ensureDir } from '../core/fsutil'
 import type { StoredAccount } from '../core/accounts'
 import type { AppServices } from './services'
-import type { CreateHostedServerInput, CreateProxyInput, GameUiOptions, JvmPresetId, PerfProfileId } from '../shared/types'
+import type { CreateHostedServerInput, CreateProxyInput, GameUiOptions, JvmPresetId, PerfProfileId, ServerProperties } from '../shared/types'
 import { PROXY_NAME_RE, normalizeProxyName, validateProxyInput } from '../shared/proxy'
 
 export function registerIpc(services: AppServices): void {
@@ -429,6 +429,14 @@ export function registerIpc(services: AppServices): void {
 
   handle(IPC.serverCommand, async (instanceId: string, command: string) =>
     services.serverCommand(instanceId, command)
+  )
+  handle(IPC.serverPropertiesGet, async (instanceId: string) =>
+    services.getServerProperties(instanceId)
+  )
+  handle(
+    IPC.serverPropertiesUpdate,
+    async (instanceId: string, patch: Partial<ServerProperties>) =>
+      services.updateServerProperties(instanceId, patch ?? {})
   )
   handle(IPC.gameUiGet, async (instanceId: string) => services.getGameUi(instanceId))
   handle(IPC.gameUiApply, async (instanceId: string, values: Partial<GameUiOptions>) =>

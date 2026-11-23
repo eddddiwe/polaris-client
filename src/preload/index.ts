@@ -56,6 +56,9 @@ const api: PolarisAPI & { platform: NodeJS.Platform } = {
   applyPerformance: (instanceId, profile, memoryMb, preset) =>
     ipcRenderer.invoke(IPC.perfApply, instanceId, profile, memoryMb, preset),
   serverCommand: (instanceId, command) => ipcRenderer.invoke(IPC.serverCommand, instanceId, command),
+  getServerProperties: (instanceId) => ipcRenderer.invoke(IPC.serverPropertiesGet, instanceId),
+  updateServerProperties: (instanceId, patch) =>
+    ipcRenderer.invoke(IPC.serverPropertiesUpdate, instanceId, patch),
   gameUi: (instanceId) => ipcRenderer.invoke(IPC.gameUiGet, instanceId),
   applyGameUi: (instanceId, values) => ipcRenderer.invoke(IPC.gameUiApply, instanceId, values),
   addOfflineAccount: (name) => ipcRenderer.invoke(IPC.accountsOffline, name),

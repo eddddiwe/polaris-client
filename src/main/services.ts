@@ -40,6 +40,7 @@ import type {
   PerfPlan,
   PerfProfileId,
   PerfScanResult,
+  ServerProperties,
   Settings,
   UpdateInfo,
   VersionSummary
@@ -80,6 +81,7 @@ import { TunnelService } from '../core/tunnel'
 import { HostedStore, findFreePort, hostedOwnedBy, type HostedOwner, type HostedRecord } from '../core/hosted'
 import { scanJava, inspectJava, downloadJava } from '../core/java'
 import { PROXY_NAME_RE, PROXY_RESERVED_NAMES, normalizeProxyName } from '../shared/proxy'
+import { supportsServerSettingsEditor } from '../shared/serverProperties'
 
 export class AppServices extends EventEmitter {
   readonly paths = createPaths(resolveRoot())
@@ -853,7 +855,29 @@ export class AppServices extends EventEmitter {
   async serverCommand(instanceId: string, command: string): Promise<void> {
     const instance = await this.instances.get(instanceId)
     if (instance.kind !== 'server') throw new Error('This instance is not a dedicated server.')
+    if (!this.launcher.isRunning(instanceId)) throw new Error('This server is not running.')
     this.launcher.sendCommand(command)
+  }
+
+  async getServerProperties(instanceId: string): Promise<ServerProperties> {
+    const instance = await this.instances.get(instanceId)
+    if (instance.kind !== 'server') throw new Error('This instance is not a dedicated server.')
+    return await this.server.readProperties(instance)
+  }
+
+  async updateServerProperties(
+    instanceId: string,
+    patch: Partial<ServerProperties>
+  ): Promise<ServerProperties> {
+    const instance = await this.instances.get(instanceId)
+    if (instance.kind !== 'server') throw new Error('This instance is not a dedicated server.')
+    if (!supportsServerSettingsEditor(instance.mcVersion)) {
+      throw new Error('The server settings editor supports Minecraft 1.14 and newer.')
+    }
+    if (this.launcher.isRunning(instanceId) || this.launcher.isPreparing(instanceId)) {
+      throw new Error('Stop the server before changing its settings.')
+    }
+    return await this.server.updateProperties(instance, patch)
   }
 
   async getGameUi(instanceId: string): Promise<GameUiSnapshot> {

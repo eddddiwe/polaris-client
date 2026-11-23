@@ -73,6 +73,9 @@ export function createTauriApi(): PolarisAPI {
     planPerformance: (instanceId, profile, memoryMb, preset) => invoke('perf_plan', { instanceId, profile, memoryMb, preset }),
     applyPerformance: (instanceId, profile, memoryMb, preset) => invoke('perf_apply', { instanceId, profile, memoryMb, preset }),
     serverCommand: (instanceId, command) => invoke('server_command', { instanceId, command }),
+    getServerProperties: (instanceId) => invoke('server_properties_get', { instanceId }),
+    updateServerProperties: (instanceId, patch) =>
+      invoke('server_properties_update', { instanceId, patch }),
     gameUi: (instanceId) => invoke('gameui_get', { instanceId }),
     applyGameUi: (instanceId, values) => invoke('gameui_apply', { instanceId, values }),
     addOfflineAccount: (name) => invoke('accounts_offline', { name }),

@@ -913,6 +913,38 @@ export function createMockApi(): Window['polaris'] {
     serverCommand: async () => {
       await sleep(120)
     },
+    getServerProperties: async () => ({
+      motd: 'A Minecraft Server',
+      difficulty: 'easy' as const,
+      gamemode: 'survival' as const,
+      maxPlayers: 20,
+      viewDistance: 10,
+      simulationDistance: 10,
+      onlineMode: true,
+      pvp: true,
+      whiteList: false,
+      allowFlight: false,
+      enableCommandBlock: false,
+      spawnProtection: 16
+    }),
+    updateServerProperties: async (
+      _instanceId: string,
+      patch: Record<string, unknown>
+    ) => ({
+      motd: 'A Minecraft Server',
+      difficulty: 'easy',
+      gamemode: 'survival',
+      maxPlayers: 20,
+      viewDistance: 10,
+      simulationDistance: 10,
+      onlineMode: true,
+      pvp: true,
+      whiteList: false,
+      allowFlight: false,
+      enableCommandBlock: false,
+      spawnProtection: 16,
+      ...patch
+    }),
     gameUi: async (): Promise<GameUiSnapshot> => ({ values: { ...mockGameUi }, source: 'options.txt' }),
     applyGameUi: async (_instanceId, values) => {
       await sleep(220)

@@ -8,9 +8,11 @@ import type {
   ModUpdateInfo,
   PackDefinition,
   PerfPlan,
-  PerfProfileId
+  PerfProfileId,
+  ServerProperties
 } from '@shared/types'
 import { packsFor } from '@shared/packs'
+import { supportsServerSettingsEditor } from '@shared/serverProperties'
 import type { PolarisAPI } from '@shared/api'
 import { errorMessage, formatBytes, formatPlaytime, formatRelative, useApp, type AppContextValue } from '../context'
 import { Icon } from '../components/Icons'
@@ -25,7 +27,6 @@ type ModsTabApp = Pick<AppContextValue, 'detail' | 'api' | 'reloadDetail' | 'ref
 export function InstancePage(): JSX.Element {
   const {
     detail,
-    activeInstance,
     navigate,
     launch,
     stop,
@@ -58,7 +59,7 @@ export function InstancePage(): JSX.Element {
   }
 
   const instance = detail.instance
-  const running = activeInstance?.running && gameRunning
+  const running = isInstanceRunning(launchState, instance.id)
   const preparing = launchState.status === 'preparing' && launchState.instanceId === instance.id
 
   return (
@@ -86,7 +87,11 @@ export function InstancePage(): JSX.Element {
             <span className="badge">{detail.mods.length} mods</span>
             {instance.kind === 'server' ? (
               <>
-                <span className="badge">Port {instance.port ?? 25565}</span>
+                {instance.hosted ? (
+                  <span className="badge badge-violet">Hosted</span>
+                ) : (
+                  <span className="badge">Port {instance.port ?? 25565}</span>
+                )}
                 <span className={`badge ${instance.eulaAccepted ? 'badge-plain' : 'badge-warn'}`}>
                   {instance.eulaAccepted ? 'EULA accepted' : 'EULA required'}
                 </span>
@@ -122,7 +127,7 @@ export function InstancePage(): JSX.Element {
             ['overview', 'Overview'],
             ['mods', `Mods ${detail.mods.length}`],
             ['performance', 'Performance'],
-            ['logs', 'Logs']
+            ['logs', instance.kind === 'server' ? 'Console' : 'Logs']
           ] as [Tab, string][]
         ).map(([id, label]) => (
           <button
@@ -160,7 +165,7 @@ export function InstancePage(): JSX.Element {
       )}
       {visited.has('logs') && (
         <Activity mode={tab === 'logs' ? 'visible' : 'hidden'}>
-          <LogsTab detail={detail} api={api} toast={toast} launchState={launchState} refresh={refresh} />
+          <LogsTab key={detail.instance.id} detail={detail} api={api} toast={toast} launchState={launchState} refresh={refresh} />
         </Activity>
       )}
     </div>
@@ -180,7 +185,7 @@ const Overview = memo(function Overview({
   refresh: () => Promise<void>
   toast: (message: string, kind?: 'info' | 'success' | 'error') => void
 }): JSX.Element {
-  const { boot, api, java, settings, gameRunning, activeInstance, hardware } = useApp()
+  const { boot, api, java, settings, gameRunning, activeInstance, hardware, launchState } = useApp()
   const [busy, setBusy] = useState<string | null>(null)
   const [memory, setMemory] = useState(instance.memoryMb)
   const [name, setName] = useState(instance.name)
@@ -188,17 +193,109 @@ const Overview = memo(function Overview({
   const [saving, setSaving] = useState(false)
   const [port, setPort] = useState(instance.port ?? 25565)
   const [savingPort, setSavingPort] = useState(false)
+  const [serverProperties, setServerProperties] = useState<ServerProperties | null>(null)
+  const [serverPropertiesError, setServerPropertiesError] = useState<string | null>(null)
+  const [serverPropertiesAttempt, setServerPropertiesAttempt] = useState(0)
+  const [savingServerProperties, setSavingServerProperties] = useState(false)
+  const loadedProperties = useRef<ServerProperties | null>(null)
+  const loadedFor = useRef<string | null>(null)
+  const loadedAttempt = useRef(-1)
+  const wasRunning = useRef(false)
   // Keep the draft, but adopt a heap changed by another tab.
   const lastMemoryMb = useRef(instance.memoryMb)
+  const instanceIdRef = useRef(instance.id)
+  instanceIdRef.current = instance.id
   useEffect(() => {
     if (lastMemoryMb.current === instance.memoryMb) return
     lastMemoryMb.current = instance.memoryMb
     setMemory(instance.memoryMb)
   }, [instance.memoryMb])
   const isServer = instance.kind === 'server'
-  const running = Boolean(activeInstance?.running && gameRunning)
+  const canEditServerSettings =
+    isServer && supportsServerSettingsEditor(instance.mcVersion)
+  const running =
+    isInstanceRunning(launchState, instance.id) ||
+    Boolean(activeInstance?.running && gameRunning)
+  const preparing =
+    launchState.status === 'preparing' && launchState.instanceId === instance.id
+  const serverBusy = running || preparing
   const packs = useMemo(() => packsFor(instance.kind), [instance.kind])
   const packRows = usePackRows(api, instance.id, packs, detail.mods, instance.packs, hardware.gpuVendor)
+  const propertiesDirty =
+    serverProperties !== null &&
+    loadedProperties.current !== null &&
+    JSON.stringify(serverProperties) !== JSON.stringify(loadedProperties.current)
+
+  useEffect(() => {
+    if (!canEditServerSettings) return
+    if (loadedFor.current === instance.id && loadedAttempt.current === serverPropertiesAttempt) {
+      return
+    }
+    let cancelled = false
+    setServerProperties(null)
+    setServerPropertiesError(null)
+    setSavingServerProperties(false)
+    void api
+      .getServerProperties(instance.id)
+      .then((value) => {
+        if (cancelled) return
+        // Only mark this attempt loaded after it succeeds, so a request
+        // cancelled by hiding the tab retries when the tab is shown again.
+        loadedFor.current = instance.id
+        loadedAttempt.current = serverPropertiesAttempt
+        loadedProperties.current = value
+        setServerProperties(value)
+      })
+      .catch((error) => {
+        if (!cancelled) setServerPropertiesError(errorMessage(error))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api, instance.id, canEditServerSettings, serverPropertiesAttempt])
+
+  useEffect(() => {
+    // After a run, re-read the file so console/tool edits are reflected. Keep
+    // an unsaved draft instead of silently replacing it.
+    if (wasRunning.current && !running && !propertiesDirty) {
+      setServerPropertiesAttempt((value) => value + 1)
+    }
+    wasRunning.current = running
+  }, [running, propertiesDirty])
+
+  const updateServerProperty = <K extends keyof ServerProperties>(
+    key: K,
+    value: ServerProperties[K]
+  ): void => {
+    setServerProperties((current) => (current ? { ...current, [key]: value } : current))
+  }
+
+  const saveServerProperties = async (): Promise<void> => {
+    if (!serverProperties || serverBusy) return
+    const requestId = instance.id
+    const loaded = loadedProperties.current
+    const patch = Object.fromEntries(
+      Object.entries(serverProperties).filter(
+        ([key, value]) =>
+          !loaded ||
+          JSON.stringify(value) !== JSON.stringify(loaded[key as keyof ServerProperties])
+      )
+    ) as Partial<ServerProperties>
+    setSavingServerProperties(true)
+    try {
+      const saved = await api.updateServerProperties(requestId, patch)
+      if (instanceIdRef.current !== requestId) return
+      loadedProperties.current = saved
+      setServerProperties(saved)
+      toast('Server settings saved. Start the server to apply them.', 'success')
+    } catch (error) {
+      if (instanceIdRef.current === requestId) toast(errorMessage(error), 'error')
+    } finally {
+      // Always release the spinner; the panel for the new instance must not
+      // inherit the previous instance's in-flight save.
+      setSavingServerProperties(false)
+    }
+  }
 
   const applyPack = async (pack: PackDefinition): Promise<void> => {
     setBusy(pack.id)
@@ -377,7 +474,33 @@ const Overview = memo(function Overview({
                 <span className="eyebrow">Dedicated server</span>
                 <h2>Server settings</h2>
               </div>
-              <span className="panel-hint">{running ? 'Stop the server to edit' : 'Applied on the next start'}</span>
+              <span className="panel-hint">
+                {running
+                  ? 'Stop the server to edit'
+                  : preparing
+                    ? 'Server is starting…'
+                    : 'Applied on the next start'}
+              </span>
+              <div className="panel-actions">
+                <button
+                  className="btn btn-primary btn-sm"
+                  onClick={() => void saveServerProperties()}
+                  disabled={
+                  serverBusy ||
+                  !canEditServerSettings ||
+                  !serverProperties ||
+                  !propertiesDirty ||
+                  savingServerProperties
+                }
+                >
+                  {savingServerProperties ? (
+                    <span className="spinner spinner-sm" />
+                  ) : (
+                    <Icon name="check" size={14} />
+                  )}{' '}
+                  Save settings
+                </button>
+              </div>
             </div>
             <div className="server-fields">
               {instance.hosted ? (
@@ -398,12 +521,12 @@ const Overview = memo(function Overview({
                       min={1024}
                       max={65535}
                       value={port}
-                      disabled={running}
+                      disabled={serverBusy}
                       onChange={(event) => setPort(Number(event.target.value))}
                     />
                     <button
                       className="btn btn-soft btn-sm"
-                      disabled={running || savingPort || port === instance.port || port < 1024 || port > 65535}
+                      disabled={serverBusy || savingPort || port === instance.port || port < 1024 || port > 65535}
                       onClick={() => void savePort()}
                     >
                       {savingPort ? <span className="spinner spinner-sm" /> : 'Save'}
@@ -412,12 +535,12 @@ const Overview = memo(function Overview({
                   <span className="hint">Players connect to this port. Forward it on your router for public access.</span>
                 </div>
               )}
-              <label className={`eula-row ${running ? 'disabled' : ''}`}>
+              <label className={`eula-row ${serverBusy ? 'disabled' : ''}`}>
                 <Switch
                   checked={Boolean(instance.eulaAccepted)}
                   onChange={(value) => void saveEula(value)}
                   label="Accept the Minecraft EULA"
-                  disabled={running}
+                  disabled={serverBusy}
                 />
                 <span>
                   <strong>Minecraft EULA</strong>
@@ -425,6 +548,257 @@ const Overview = memo(function Overview({
                 </span>
               </label>
             </div>
+
+            {!canEditServerSettings ? (
+              <div className="hint server-settings-loading">
+                The server settings editor supports Minecraft 1.14 and newer. For older servers, edit
+                server.properties in the instance folder.
+              </div>
+            ) : serverPropertiesError ? (
+              <div className="inline-error server-settings-loading" role="alert">
+                <span title={serverPropertiesError}>Could not read server.properties.</span>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setServerPropertiesAttempt((value) => value + 1)}
+                >
+                  <Icon name="refresh" size={14} /> Retry
+                </button>
+              </div>
+            ) : !serverProperties ? (
+              <div className="hint server-settings-loading" role="status">
+                Loading server.properties…
+              </div>
+            ) : (
+              <fieldset className="server-settings-fields" disabled={serverBusy}>
+                <div className="field">
+                  <label htmlFor="server-motd">Message of the day</label>
+                  <input
+                    id="server-motd"
+                    value={serverProperties.motd}
+                    maxLength={256}
+                    disabled={running}
+                    onChange={(event) => updateServerProperty('motd', event.target.value)}
+                    placeholder="A Minecraft Server"
+                  />
+                </div>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="server-difficulty">Difficulty</label>
+                    <select
+                      id="server-difficulty"
+                      value={serverProperties.difficulty}
+                      disabled={running}
+                      onChange={(event) =>
+                        updateServerProperty(
+                          'difficulty',
+                          event.target.value as ServerProperties['difficulty']
+                        )
+                      }
+                    >
+                      <option value="peaceful">Peaceful</option>
+                      <option value="easy">Easy</option>
+                      <option value="normal">Normal</option>
+                      <option value="hard">Hard</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="server-gamemode">Game mode</label>
+                    <select
+                      id="server-gamemode"
+                      value={serverProperties.gamemode}
+                      disabled={running}
+                      onChange={(event) =>
+                        updateServerProperty(
+                          'gamemode',
+                          event.target.value as ServerProperties['gamemode']
+                        )
+                      }
+                    >
+                      <option value="survival">Survival</option>
+                      <option value="creative">Creative</option>
+                      <option value="adventure">Adventure</option>
+                      <option value="spectator">Spectator</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="server-max-players">Max players</label>
+                    <input
+                      id="server-max-players"
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={serverProperties.maxPlayers}
+                      disabled={running}
+                      onChange={(event) =>
+                        updateServerProperty('maxPlayers', Number(event.target.value))
+                      }
+                      onBlur={(event) => {
+                        const raw = event.target.value
+                        const value = raw.trim() === '' ? 20 : Math.round(Number(raw))
+                        updateServerProperty(
+                          'maxPlayers',
+                          Number.isFinite(value) ? Math.min(1000, Math.max(1, value)) : 20
+                        )
+                      }}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="server-spawn-protection">Spawn protection</label>
+                    <input
+                      id="server-spawn-protection"
+                      type="number"
+                      min={0}
+                      max={1000}
+                      value={serverProperties.spawnProtection}
+                      disabled={running}
+                      onChange={(event) =>
+                        updateServerProperty('spawnProtection', Number(event.target.value))
+                      }
+                      onBlur={(event) => {
+                        const raw = event.target.value
+                        const value = raw.trim() === '' ? 16 : Math.round(Number(raw))
+                        updateServerProperty(
+                          'spawnProtection',
+                          Number.isFinite(value) ? Math.min(1000, Math.max(0, value)) : 16
+                        )
+                      }}
+                    />
+                    <span className="hint">Radius in blocks; 0 turns protection off.</span>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="server-view-distance">View distance</label>
+                    <input
+                      id="server-view-distance"
+                      type="number"
+                      min={2}
+                      max={32}
+                      value={serverProperties.viewDistance}
+                      disabled={running}
+                      onChange={(event) =>
+                        updateServerProperty('viewDistance', Number(event.target.value))
+                      }
+                      onBlur={(event) => {
+                        const raw = event.target.value
+                        const value = raw.trim() === '' ? 10 : Math.round(Number(raw))
+                        updateServerProperty(
+                          'viewDistance',
+                          Number.isFinite(value) ? Math.min(32, Math.max(2, value)) : 10
+                        )
+                      }}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="server-simulation-distance">Simulation distance</label>
+                    <input
+                      id="server-simulation-distance"
+                      type="number"
+                      min={2}
+                      max={32}
+                      value={serverProperties.simulationDistance}
+                      disabled={running}
+                      onChange={(event) =>
+                        updateServerProperty('simulationDistance', Number(event.target.value))
+                      }
+                      onBlur={(event) => {
+                        const raw = event.target.value
+                        const value = raw.trim() === '' ? 10 : Math.round(Number(raw))
+                        updateServerProperty(
+                          'simulationDistance',
+                          Number.isFinite(value) ? Math.min(32, Math.max(2, value)) : 10
+                        )
+                      }}
+                    />
+                  </div>
+                </div>
+                <span className="hint">
+                  View distance controls chunk loading; simulation distance controls entity ticking. Lower
+                  simulation distance first on a slow machine.
+                </span>
+                <div className="server-toggle-grid">
+                  <label className={`server-toggle ${serverBusy ? 'disabled' : ''}`}>
+                    <Switch
+                      checked={serverProperties.onlineMode}
+                      onChange={(value) => updateServerProperty('onlineMode', value)}
+                      label="Online mode"
+                      disabled={running}
+                    />
+                    <span>
+                      <strong>Online mode</strong>
+                      <small>Verify players with Microsoft. Turn off only for private servers.</small>
+                    </span>
+                  </label>
+                  <label className={`server-toggle ${serverBusy ? 'disabled' : ''}`}>
+                    <Switch
+                      checked={serverProperties.pvp}
+                      onChange={(value) => updateServerProperty('pvp', value)}
+                      label="PvP"
+                      disabled={running}
+                    />
+                    <span>
+                      <strong>PvP</strong>
+                      <small>Allow players to damage each other.</small>
+                    </span>
+                  </label>
+                  <label className={`server-toggle ${serverBusy ? 'disabled' : ''}`}>
+                    <Switch
+                      checked={serverProperties.whiteList}
+                      onChange={(value) => updateServerProperty('whiteList', value)}
+                      label="Whitelist"
+                      disabled={running}
+                    />
+                    <span>
+                      <strong>Whitelist</strong>
+                      <small>Only listed players may join. Add names in the console.</small>
+                    </span>
+                  </label>
+                  <label className={`server-toggle ${serverBusy ? 'disabled' : ''}`}>
+                    <Switch
+                      checked={serverProperties.allowFlight}
+                      onChange={(value) => updateServerProperty('allowFlight', value)}
+                      label="Allow flight"
+                      disabled={running}
+                    />
+                    <span>
+                      <strong>Allow flight</strong>
+                      <small>Prevents survival players from being kicked for flying.</small>
+                    </span>
+                  </label>
+                  <label className={`server-toggle ${serverBusy ? 'disabled' : ''}`}>
+                    <Switch
+                      checked={serverProperties.enableCommandBlock}
+                      onChange={(value) => updateServerProperty('enableCommandBlock', value)}
+                      label="Command blocks"
+                      disabled={running}
+                    />
+                    <span>
+                      <strong>Command blocks</strong>
+                      <small>Enable command blocks in the world.</small>
+                    </span>
+                  </label>
+                </div>
+              </fieldset>
+            )}
+
+            {serverProperties && !serverProperties.onlineMode && (
+              <div className="server-warning" role="status">
+                <Icon name="shield" size={14} />
+                <span>
+                  Online mode is off. Players are not authenticated with Microsoft; anyone who knows the
+                  address can join with any username.
+                </span>
+              </div>
+            )}
+
+            {serverProperties?.whiteList && (
+              <div className="server-warning" role="status">
+                <Icon name="info" size={14} />
+                <span>
+                  Whitelist is on. Add players with <code>whitelist add &lt;name&gt;</code> in the console
+                  before restarting, or nobody new can join.
+                </span>
+              </div>
+            )}
+
             <div className="panel-actions">
               <button
                 className="btn btn-ghost btn-sm"
@@ -902,42 +1276,75 @@ function boundedLogTail(next: string[]): string[] {
   return next.length > LOG_WINDOW ? next.slice(next.length - LOG_WINDOW) : next
 }
 
+/** `tailLogs` returns one trailing empty split entry; it is not a real line. */
+function trimTrailingBlank(lines: string[]): string[] {
+  return lines.length > 0 && lines[lines.length - 1] === ''
+    ? lines.slice(0, -1)
+    : lines
+}
+
 function sameLogLines(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((line, index) => line === b[index])
 }
 
 /** Keep the previous array when a poll has no new lines, so React can bail out. */
 function mergeLogLines(current: string[], incoming: string[]): string[] {
-  const bounded = boundedLogTail(incoming)
-  return sameLogLines(current, bounded) ? current : bounded
+  const tail = boundedLogTail(trimTrailingBlank(incoming))
+  // Local command echoes exist only in the view, not in latest.log. Keep them
+  // when a fallback poll replaces the tail.
+  const echoes = current.filter((line) => line.startsWith('> '))
+  const merged =
+    echoes.length === 0
+      ? tail
+      : boundedLogTail([...tail, ...echoes.filter((line) => !tail.includes(line))])
+  return sameLogLines(current, merged) ? current : merged
+}
+
+/** Append streamed lines while keeping the same bounded window as a tail. */
+function appendLogLines(current: string[], incoming: string[]): string[] {
+  const lines = trimTrailingBlank(incoming)
+  if (lines.length === 0) return current
+  return boundedLogTail([...current, ...lines])
 }
 
 function logSegments(line: string): { text: string; color: string }[] {
-  const level = line.match(/\/(INFO|WARN|ERROR|DEBUG|FATAL|TRACE):/)
+  const level = line.match(/\/(INFO|WARN|ERROR|DEBUG|FATAL|TRACE)\]:?/)
   const time = line.match(/\d{1,2}:\d{2}(?::\d{2})?/)
   const timeText = time ? time[0] : ''
   const timeStart = time ? line.indexOf(timeText) : -1
-  const timeEnd = timeStart + timeText.length
-  const levelStart = level ? line.indexOf(level[0], timeEnd) : -1
+  const timeEnd = time ? timeStart + timeText.length : -1
+  const levelStart = level ? line.indexOf(level[0], Math.max(timeEnd, 0)) : -1
   const levelText = level ? level[0] : ''
   const levelEnd = levelStart + levelText.length
   const levelColor = level ? LOG_LEVELS[level[1].toUpperCase()] ?? LOG_MUTED_COLOR : LOG_MUTED_COLOR
   const segments: { text: string; color: string }[] = []
   const add = (from: number, to: number, color: string): void => {
+    if (from < 0 || to <= from) return
     const text = line.slice(from, to)
     if (text) segments.push({ text, color })
   }
-  if (!level) {
-    add(0, timeEnd, LOG_MUTED_COLOR)
+
+  if (levelStart >= 0) {
+    if (timeStart >= 0) {
+      add(0, timeStart, LOG_MUTED_COLOR)
+      add(timeStart, timeEnd, LOG_TIME_COLOR)
+      add(timeEnd, levelStart, LOG_MUTED_COLOR)
+    } else {
+      add(0, levelStart, LOG_MUTED_COLOR)
+    }
+    add(levelStart, levelEnd, levelColor)
+    add(levelEnd, line.length, LOG_MESSAGE_COLOR)
+    return segments
+  }
+
+  if (timeStart >= 0) {
+    add(0, timeStart, LOG_MUTED_COLOR)
     add(timeStart, timeEnd, LOG_TIME_COLOR)
     add(timeEnd, line.length, LOG_MESSAGE_COLOR)
     return segments
   }
-  add(0, timeStart, LOG_MUTED_COLOR)
-  add(timeStart, timeEnd, LOG_TIME_COLOR)
-  if (levelStart > timeEnd) add(timeEnd, levelStart, LOG_MUTED_COLOR)
-  add(levelStart, levelEnd, levelColor)
-  add(levelEnd, line.length, LOG_MESSAGE_COLOR)
+
+  add(0, line.length, LOG_MESSAGE_COLOR)
   return segments
 }
 
@@ -956,8 +1363,8 @@ const LogLine = memo(function LogLine({ line, last }: { line: string; last: bool
 })
 
 /** Memoized list: unrelated LogsTab re-renders (command input, context ticks) skip it. */
-const LogLines = memo(function LogLines({ lines }: { lines: string[] }): JSX.Element {
-  if (lines.length === 0) return <>No log yet. Launch the instance to generate one.</>
+const LogLines = memo(function LogLines({ lines, empty }: { lines: string[]; empty: string }): JSX.Element {
+  if (lines.length === 0) return <>{empty}</>
   return (
     <>
       {lines.map((line, index) => (
@@ -1416,11 +1823,21 @@ const LogsTab = memo(function LogsTab({ detail, api, toast, launchState, refresh
   const [lines, setLines] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [command, setCommand] = useState('')
+  const [historyIndex, setHistoryIndex] = useState(-1)
+  const history = useRef<string[]>([])
+  const logRef = useRef<HTMLPreElement>(null)
+  const stickToBottom = useRef(true)
+  const [stick, setStick] = useState(true)
+  const clearedView = useRef(false)
+  const [viewCleared, setViewCleared] = useState(false)
+  const sessionRef = useRef('')
   const instanceId = detail?.instance.id
   // The launch state describes the one running process, not this tab's
   // instance. Scope it so a stopped server cannot accept commands that the
   // main process would route to another running server.
   const runningHere = isInstanceRunning(launchState, instanceId)
+  const startingHere =
+    launchState.status === 'preparing' && launchState.instanceId === instanceId
 
   useEffect(() => {
     if (!detail) return
@@ -1428,7 +1845,9 @@ const LogsTab = memo(function LogsTab({ detail, api, toast, launchState, refresh
     const load = async (): Promise<void> => {
       try {
         const value = await api.tailLogs(detail.instance.id, LOG_WINDOW)
-        if (!cancelled) setLines((current) => mergeLogLines(current, value))
+        if (!cancelled && !clearedView.current) {
+          setLines((current) => mergeLogLines(current, value))
+        }
       } catch (error) {
         if (!cancelled) toast(errorMessage(error), 'error')
       } finally {
@@ -1436,14 +1855,60 @@ const LogsTab = memo(function LogsTab({ detail, api, toast, launchState, refresh
       }
     }
     void load()
+    // The live IPC stream below is the primary path. This slower poll is a
+    // fallback for a missed event, a reconnect, or an older preload.
     const interval = window.setInterval(() => {
       if (runningHere) void load()
-    }, 4000)
+    }, 12_000)
     return () => {
       cancelled = true
       window.clearInterval(interval)
     }
   }, [api, detail, runningHere, toast])
+
+  useEffect(() => {
+    if (!instanceId || typeof api.onGameLog !== 'function') return
+    let cancelled = false
+    const unsubscribe = api.onGameLog((chunk) => {
+      if (cancelled || chunk.instanceId !== instanceId) return
+      setLines((current) => appendLogLines(current, chunk.lines))
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [api, instanceId])
+
+  useEffect(() => {
+    const key = `${instanceId ?? ''}:${runningHere ? 'running' : 'stopped'}`
+    if (sessionRef.current === key) return
+    sessionRef.current = key
+    // A new session or a stop/start is a fresh view; Clear is one-shot.
+    clearedView.current = false
+    setViewCleared(false)
+  }, [instanceId, runningHere])
+
+  useLayoutEffect(() => {
+    const element = logRef.current
+    if (!element || !stickToBottom.current) return
+    element.scrollTop = element.scrollHeight
+  }, [lines])
+
+  const onLogScroll = (): void => {
+    const element = logRef.current
+    if (!element) return
+    const atBottom =
+      element.scrollHeight - element.scrollTop - element.clientHeight < 48
+    stickToBottom.current = atBottom
+    setStick(atBottom)
+  }
+
+  const jumpToLatest = (): void => {
+    const element = logRef.current
+    stickToBottom.current = true
+    setStick(true)
+    if (element) element.scrollTop = element.scrollHeight
+  }
 
   const [crashes, setCrashes] = useState<{ name: string; path: string; size: number; modified: number }[]>([])
   const [safeMode, setSafeMode] = useState(false)
@@ -1469,32 +1934,67 @@ const LogsTab = memo(function LogsTab({ detail, api, toast, launchState, refresh
   const send = async (): Promise<void> => {
     const value = command.trim()
     if (!value || !runningHere) return
+    history.current = [value, ...history.current.filter((entry) => entry !== value)].slice(0, 50)
+    setHistoryIndex(-1)
+    setCommand('')
+    // Echo immediately; the server's own acknowledgement can take a tick.
+    setLines((current) => appendLogLines(current, [`> ${value}`]))
     try {
       await api.serverCommand(detail.instance.id, value)
-      setCommand('')
     } catch (error) {
+      setLines((current) => appendLogLines(current, [`> ${value} (failed)`]))
       toast(errorMessage(error), 'error')
     }
+  }
+
+  const recall = (direction: -1 | 1): void => {
+    const entries = history.current
+    if (entries.length === 0) return
+    const next =
+      historyIndex < 0
+        ? direction > 0
+          ? 0
+          : -1
+        : Math.min(entries.length - 1, Math.max(-1, historyIndex + direction))
+    setHistoryIndex(next)
+    setCommand(next < 0 ? '' : entries[next])
   }
 
   return (
     <section className="panel">
       <div className="panel-head">
         <div>
-          <span className="eyebrow">latest.log</span>
-          <h2>{isServer ? 'Server output' : 'Game output'}</h2>
+          <span className="eyebrow">{isServer ? 'live console' : 'latest.log'}</span>
+          <h2>{isServer ? 'Server console' : 'Game output'}</h2>
         </div>
         <div className="panel-actions">
+          <span className={`console-live ${runningHere ? 'on' : startingHere ? 'starting' : ''}`}>
+            <span className="console-live-dot" />{' '}
+            {runningHere ? 'Live' : startingHere ? 'Starting' : 'Stopped'}
+          </span>
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              clearedView.current = true
+              setViewCleared(true)
+              setLines([])
+            }}
+          >
+            <Icon name="trash" size={14} /> Clear
+          </button>
           <button className="btn btn-ghost btn-sm" onClick={() => void api.openLogsFolder(detail.instance.id)}>
             <Icon name="folder" size={14} /> Open folder
           </button>
           <button
             className="btn btn-ghost btn-sm"
-            onClick={() =>
+            onClick={() => {
+              clearedView.current = false
+              setViewCleared(false)
               void api
                 .tailLogs(detail.instance.id, LOG_WINDOW)
                 .then((next) => setLines((current) => mergeLogLines(current, next)))
-            }
+                .catch((error) => toast(errorMessage(error), 'error'))
+            }}
           >
             <Icon name="refresh" size={14} /> Refresh
           </button>
@@ -1503,9 +2003,33 @@ const LogsTab = memo(function LogsTab({ detail, api, toast, launchState, refresh
       {loading ? (
         <Spinner label="Reading log" />
       ) : (
-        <pre className="log-view">
-          <LogLines lines={lines} />
-        </pre>
+        <div className="console-view-wrap">
+          <pre
+            ref={logRef}
+            className="log-view console-view"
+            onScroll={onLogScroll}
+            role="log"
+            aria-label={isServer ? 'Server console' : 'Game log'}
+            aria-live="off"
+            tabIndex={0}
+          >
+            <LogLines
+              lines={lines}
+              empty={
+                viewCleared
+                  ? 'View cleared. Refresh to reload the saved log.'
+                  : isServer
+                    ? 'Start the server to generate console output.'
+                    : 'Launch the instance to generate a log.'
+              }
+            />
+          </pre>
+          {!stick && (
+            <button className="btn btn-soft btn-sm console-jump" onClick={jumpToLatest}>
+              Jump to latest
+            </button>
+          )}
+        </div>
       )}
       {crashes.length > 0 && (
         <div className="crash-reports">
@@ -1537,9 +2061,25 @@ const LogsTab = memo(function LogsTab({ detail, api, toast, launchState, refresh
           <span className="console-prompt">›</span>
           <input
             value={command}
-            placeholder={runningHere ? 'say Hello, list, whitelist add Steve…' : 'Start the server to send commands'}
+            placeholder={
+              runningHere
+                ? 'say Hello, list, whitelist add Steve… (↑ history)'
+                : startingHere
+                  ? 'Server is starting…'
+                  : 'Start the server to send commands'
+            }
             disabled={!runningHere}
             onChange={(event) => setCommand(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'ArrowUp') {
+                event.preventDefault()
+                recall(1)
+              } else if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                recall(-1)
+              }
+            }}
             aria-label="Server command"
           />
           <button className="btn btn-soft btn-sm" disabled={!runningHere || !command.trim()}>

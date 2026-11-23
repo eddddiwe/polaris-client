@@ -68,6 +68,22 @@ export interface InstanceSummary extends InstanceConfig {
   diskBytes: number
 }
 
+/** Editable subset of a dedicated server's server.properties. */
+export interface ServerProperties {
+  motd: string
+  difficulty: 'peaceful' | 'easy' | 'normal' | 'hard'
+  gamemode: 'survival' | 'creative' | 'adventure' | 'spectator'
+  maxPlayers: number
+  viewDistance: number
+  simulationDistance: number
+  onlineMode: boolean
+  pvp: boolean
+  whiteList: boolean
+  allowFlight: boolean
+  enableCommandBlock: boolean
+  spawnProtection: number
+}
+
 export interface InstalledMod {
   projectId: string
   slug: string

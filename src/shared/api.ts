@@ -42,6 +42,7 @@ import type {
   ProgressEvent,
   ProxyList,
   ProxyRoute,
+  ServerProperties,
   Settings,
   UpdateInfo,
   VersionSummary
@@ -109,6 +110,11 @@ export interface PolarisAPI {
   ): Promise<PerfApplyResult>
 
   serverCommand(instanceId: string, command: string): Promise<void>
+  getServerProperties(instanceId: string): Promise<ServerProperties>
+  updateServerProperties(
+    instanceId: string,
+    patch: Partial<ServerProperties>
+  ): Promise<ServerProperties>
   gameUi(instanceId: string): Promise<GameUiSnapshot>
   applyGameUi(instanceId: string, values: Partial<GameUiOptions>): Promise<GameUiApplyResult>
 
