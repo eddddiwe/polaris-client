@@ -568,8 +568,8 @@ export function SettingsPage(): JSX.Element {
           </div>
 
           <div className="field">
-            <label>Wallpaper</label>
-            <div className="wallpaper-grid">
+            <label id="wallpaper-label">Wallpaper</label>
+            <div className="wallpaper-gallery" role="group" aria-labelledby="wallpaper-label">
               {WALLPAPERS.map((preset) => (
                 <button
                   key={preset.id}
@@ -577,7 +577,18 @@ export function SettingsPage(): JSX.Element {
                   aria-pressed={boot.settings.wallpaper === preset.id}
                   onClick={() => void setSetting({ wallpaper: preset.id })}
                 >
-                  <span className={`wallpaper-thumb wp-${preset.id}`} aria-hidden="true" />
+                  <span
+                    className={`wallpaper-thumb wp-${preset.id}${
+                      preset.id !== 'custom' && preset.id !== 'none'
+                        ? ` wallpaper-${preset.id}`
+                        : ''
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {preset.id !== 'custom' && preset.id !== 'none' && (
+                      <span className="wallpaper-art" />
+                    )}
+                  </span>
                   <strong>{preset.name}</strong>
                   <small>{preset.blurb}</small>
                   {boot.settings.wallpaper === preset.id && (
@@ -662,7 +673,7 @@ export function SettingsPage(): JSX.Element {
           <div className="settings-rows">
             <ToggleRow
               title="Animated wallpaper"
-              body="Let the star field, aurora and gradients move."
+              body="Let the aurora, nebula and star field drift."
               checked={boot.settings.wallpaperMotion}
               onChange={toggles.wallpaperMotion}
             />

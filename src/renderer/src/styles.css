@@ -5118,124 +5118,6 @@ body[data-reduce-motion='true']::after {
   background: #07080d;
 }
 
-.wallpaper-aurora .wallpaper-art {
-  background:
-    radial-gradient(56% 46% at 16% 18%, rgba(var(--tint2-rgb), 0.32), transparent 64%),
-    radial-gradient(44% 42% at 78% 12%, rgba(var(--tint-rgb), 0.4), transparent 68%),
-    radial-gradient(52% 52% at 55% 96%, rgba(52, 211, 153, 0.22), transparent 70%),
-    radial-gradient(40% 34% at 42% 48%, rgba(var(--tint3-rgb), 0.12), transparent 70%),
-    #07080d;
-}
-
-.wallpaper-aurora .wallpaper-art::before {
-  content: '';
-  position: absolute;
-  inset: -16%;
-  background: conic-gradient(
-    from 120deg at 38% 38%,
-    transparent 0deg,
-    rgba(var(--tint2-rgb), 0.2) 40deg,
-    transparent 100deg,
-    rgba(var(--tint-rgb), 0.28) 170deg,
-    transparent 240deg,
-    rgba(52, 211, 153, 0.18) 300deg,
-    transparent 360deg
-  );
-  filter: blur(58px);
-  animation: auroraDrift 26s ease-in-out infinite alternate;
-}
-
-.wallpaper-aurora .wallpaper-art::after {
-  content: '';
-  position: absolute;
-  inset: 8% 14% 26% 12%;
-  background: linear-gradient(120deg, transparent 20%, rgba(196, 181, 253, 0.16) 45%, rgba(var(--tint2-rgb), 0.1) 62%, transparent 78%);
-  filter: blur(34px);
-  transform: rotate(-9deg);
-  animation: auroraRibbon 18s ease-in-out infinite alternate;
-}
-
-.wallpaper-nebula .wallpaper-art {
-  background:
-    radial-gradient(48% 44% at 22% 24%, rgba(var(--tint-rgb), 0.5), transparent 64%),
-    radial-gradient(42% 38% at 74% 20%, rgba(var(--tint2-rgb), 0.26), transparent 68%),
-    radial-gradient(50% 46% at 58% 84%, rgba(var(--tint3-rgb), 0.2), transparent 70%),
-    #06070c;
-}
-
-.wallpaper-nebula .wallpaper-art::before {
-  content: '';
-  position: absolute;
-  inset: -20%;
-  background: conic-gradient(
-    from 0deg at 50% 50%,
-    rgba(var(--tint-rgb), 0.24),
-    transparent 28%,
-    rgba(var(--tint2-rgb), 0.2) 48%,
-    transparent 68%,
-    rgba(var(--tint3-rgb), 0.18) 86%,
-    rgba(var(--tint-rgb), 0.24)
-  );
-  filter: blur(70px);
-  animation: nebulaTurn 60s linear infinite;
-}
-
-.wallpaper-starfield .wallpaper-art {
-  background-color: #05060b;
-  background-image:
-    radial-gradient(1px 1px at 18% 24%, rgba(255, 255, 255, 0.9), transparent 100%),
-    radial-gradient(1.4px 1.4px at 72% 14%, rgba(196, 181, 253, 0.9), transparent 100%),
-    radial-gradient(1px 1px at 44% 62%, rgba(255, 255, 255, 0.65), transparent 100%),
-    radial-gradient(1.6px 1.6px at 86% 74%, rgba(103, 232, 249, 0.7), transparent 100%),
-    radial-gradient(1px 1px at 28% 88%, rgba(255, 255, 255, 0.55), transparent 100%),
-    radial-gradient(1px 1px at 62% 38%, rgba(255, 255, 255, 0.45), transparent 100%),
-    radial-gradient(48% 44% at 50% 34%, rgba(var(--tint-rgb), 0.28), transparent 68%),
-    radial-gradient(38% 32% at 82% 80%, rgba(var(--tint2-rgb), 0.12), transparent 70%);
-  background-size:
-    360px 360px,
-    480px 480px,
-    300px 300px,
-    560px 560px,
-    420px 420px,
-    320px 320px,
-    100% 100%,
-    100% 100%;
-  animation: starDrift 100s linear infinite;
-}
-
-.wallpaper-grid .wallpaper-art {
-  background:
-    radial-gradient(70% 42% at 50% 100%, rgba(var(--tint-rgb), 0.35), transparent 70%),
-    linear-gradient(180deg, #07080d 0%, #090b18 58%, #120b25 100%);
-}
-
-.wallpaper-grid .wallpaper-art::before {
-  content: '';
-  position: absolute;
-  left: -20%;
-  right: -20%;
-  bottom: -12%;
-  height: 64%;
-  background-image:
-    linear-gradient(rgba(var(--tint-rgb), 0.32) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(var(--tint2-rgb), 0.26) 1px, transparent 1px);
-  background-size: 54px 54px;
-  transform: perspective(300px) rotateX(62deg);
-  transform-origin: center bottom;
-  animation: gridRun 5s linear infinite;
-}
-
-.wallpaper-grid .wallpaper-art::after {
-  content: '';
-  position: absolute;
-  left: 8%;
-  right: 8%;
-  top: 47%;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, rgba(196, 181, 253, 0.8), rgba(103, 232, 249, 0.8), transparent);
-  box-shadow: 0 0 34px 10px rgba(var(--tint-rgb), 0.26);
-}
-
 .wallpaper.still .wallpaper-art,
 .wallpaper.still .wallpaper-art::before,
 .wallpaper.still .wallpaper-art::after {
@@ -5271,54 +5153,6 @@ body[data-wallpaper='none'] .wallpaper {
   display: none;
 }
 
-@keyframes auroraDrift {
-  from {
-    transform: translate3d(-4%, -2%, 0) rotate(-5deg) scale(1.02);
-  }
-  to {
-    transform: translate3d(5%, 3%, 0) rotate(7deg) scale(1.08);
-  }
-}
-
-@keyframes auroraRibbon {
-  from {
-    transform: translateX(-4%) rotate(-9deg);
-    opacity: 0.7;
-  }
-  to {
-    transform: translateX(5%) rotate(-4deg);
-    opacity: 1;
-  }
-}
-
-@keyframes nebulaTurn {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes starDrift {
-  to {
-    background-position:
-      -360px 360px,
-      480px -480px,
-      -300px -300px,
-      560px 560px,
-      -420px 420px,
-      320px -320px,
-      0 0,
-      0 0;
-  }
-}
-
-@keyframes gridRun {
-  to {
-    background-position:
-      0 54px,
-      54px 0;
-  }
-}
-
 /* ---------- appearance ---------- */
 
 .wallpaper-thumb.wp-none {
@@ -5338,7 +5172,7 @@ body[data-wallpaper='none'] .wallpaper {
   margin-top: 4px;
 }
 
-.wallpaper-grid {
+.wallpaper-gallery {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
@@ -5564,7 +5398,7 @@ body[data-wallpaper='none'] .wallpaper {
 }
 
 @media (max-width: 900px) {
-  .wallpaper-grid {
+  .wallpaper-gallery {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -9705,4 +9539,303 @@ body::before {
   .hero-copy > p {
     margin: 13px 0 17px;
   }
+}
+
+/* ============================================================
+   WALLPAPER ART V3 — painted scenes + gallery picker
+   Each built-in wallpaper is a hand-painted SVG scene so the
+   live backdrop and the picker preview share the same art.
+   ============================================================ */
+
+.wallpaper-art {
+  inset: -8%;
+  background-color: #04050a;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+/* The blur slider applies to painted scenes as well as custom media. */
+.wallpaper .wallpaper-art {
+  filter: blur(var(--wall-blur, 0px));
+}
+
+.wallpaper-aurora .wallpaper-art {
+  background-image: url('./assets/wallpapers/aurora.svg');
+}
+
+.wallpaper-nebula .wallpaper-art {
+  background-image: url('./assets/wallpapers/nebula.svg');
+}
+
+.wallpaper-starfield .wallpaper-art {
+  background-image: url('./assets/wallpapers/starfield.svg');
+}
+
+/* Motion belongs to the live backdrop, not the picker thumbnails. */
+.wallpaper.wallpaper-aurora .wallpaper-art {
+  animation: auroraScene 30s ease-in-out infinite alternate;
+}
+
+.wallpaper.wallpaper-nebula .wallpaper-art {
+  animation: nebulaScene 38s ease-in-out infinite alternate;
+}
+
+.wallpaper.wallpaper-starfield .wallpaper-art {
+  animation: starfieldScene 48s ease-in-out infinite alternate;
+}
+
+:is(.wallpaper.wallpaper-grid, .wallpaper-thumb.wallpaper-grid) .wallpaper-art {
+  background-image: url('./assets/wallpapers/grid.svg');
+}
+
+/* The gradients these replace are gone; remove their overlay layers too. */
+:is(.wallpaper-aurora, .wallpaper-nebula, .wallpaper-starfield, .wallpaper-grid) .wallpaper-art::before,
+:is(.wallpaper-aurora, .wallpaper-nebula, .wallpaper-starfield, .wallpaper-grid) .wallpaper-art::after,
+.wallpaper.wallpaper-grid::before {
+  content: none;
+  animation: none;
+}
+
+/* Fine film grain keeps the flat vector gradients from banding. */
+.wallpaper-shade {
+  z-index: 2;
+}
+
+body[data-wallpaper='aurora'] .wallpaper-shade::after,
+body[data-wallpaper='nebula'] .wallpaper-shade::after,
+body[data-wallpaper='starfield'] .wallpaper-shade::after,
+body[data-wallpaper='grid'] .wallpaper-shade::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.14;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
+}
+
+@keyframes auroraScene {
+  from {
+    transform: scale(1.02) translate3d(-0.6%, 0, 0);
+  }
+  to {
+    transform: scale(1.06) translate3d(0.6%, -0.9%, 0);
+  }
+}
+
+@keyframes nebulaScene {
+  from {
+    transform: scale(1.02) rotate(-0.5deg);
+  }
+  to {
+    transform: scale(1.06) rotate(0.5deg);
+  }
+}
+
+@keyframes starfieldScene {
+  from {
+    transform: scale(1.02);
+  }
+  to {
+    transform: scale(1.07) translate3d(0.5%, -0.5%, 0);
+  }
+}
+
+/* ---------- gallery-style picker ---------- */
+
+.wallpaper-gallery {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.wallpaper-choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 15px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.038), rgba(255, 255, 255, 0.012));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  text-align: left;
+  transition:
+    border-color 180ms ease,
+    background 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms ease;
+}
+
+.wallpaper-choice:hover {
+  border-color: rgba(255, 255, 255, 0.17);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.018));
+  transform: translateY(-2px);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.3);
+}
+
+.wallpaper-choice:active {
+  transform: translateY(0) scale(0.995);
+}
+
+.wallpaper-choice.active {
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 9%, rgba(255, 255, 255, 0.04)),
+    color-mix(in srgb, var(--accent) 3%, rgba(255, 255, 255, 0.012))
+  );
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent),
+    0 18px 40px rgba(0, 0, 0, 0.3);
+}
+
+.wallpaper-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  margin: 0 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 9px;
+  overflow: hidden;
+  background: #05070d;
+  isolation: isolate;
+}
+
+.wallpaper-thumb .wallpaper-art {
+  inset: 0;
+  transition: filter 220ms ease;
+}
+
+.wallpaper-choice:hover .wallpaper-thumb .wallpaper-art {
+  filter: brightness(1.06) saturate(1.04);
+}
+
+.wallpaper-choice.active .wallpaper-thumb {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.wallpaper-choice.active .wallpaper-thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+  pointer-events: none;
+}
+
+.wallpaper-choice strong {
+  display: block;
+  padding: 0 3px;
+  color: #e9edf9;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.wallpaper-choice small {
+  display: block;
+  margin-top: 3px;
+  padding: 0 3px;
+  color: #98a3bd;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.wallpaper-choice.active strong {
+  color: color-mix(in srgb, var(--accent) 24%, white);
+}
+
+.wallpaper-check {
+  top: 15px;
+  right: 15px;
+  width: 20px;
+  height: 20px;
+  z-index: 3;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, white);
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.45),
+    0 0 0 3px rgba(4, 5, 10, 0.32);
+}
+
+/* Custom + none keep a simple placeholder inside the same frame. */
+.wallpaper-thumb.wp-custom {
+  border-style: solid;
+}
+
+.wallpaper-thumb.wp-custom::before,
+.wallpaper-thumb.wp-none::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.36);
+  font-size: 30px;
+  font-weight: 300;
+  pointer-events: none;
+}
+
+.wallpaper-thumb.wp-custom::before {
+  content: '+';
+  inset: 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+}
+
+.wallpaper-thumb.wp-none::before {
+  content: '∅';
+}
+
+@media (max-width: 1180px) {
+  .wallpaper-gallery {
+    gap: 10px;
+  }
+
+  .wallpaper-choice {
+    padding: 7px;
+  }
+
+  .wallpaper-choice strong {
+    font-size: 11px;
+  }
+}
+
+
+/* Theme cards: 5 across on wide windows, 3 + 2 on the minimum. */
+@media (max-width: 1180px) {
+  .space-theme-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .space-theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+
+/* Keep the gallery single-column below the supported desktop minimum too. */
+@media (max-width: 900px) {
+  .wallpaper-gallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Reduced motion keeps the art still and the tiles in place. */
+@media (prefers-reduced-motion: reduce) {
+  .wallpaper-choice:hover,
+  .wallpaper-choice:active {
+    transform: none;
+  }
+}
+
+body[data-reduce-motion='true'] .wallpaper-choice:hover,
+body[data-reduce-motion='true'] .wallpaper-choice:active {
+  transform: none;
 }
