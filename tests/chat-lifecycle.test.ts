@@ -49,4 +49,26 @@ describe('stopChatAfterStart', () => {
     await flush()
     expect(stop).toHaveBeenCalledTimes(1)
   })
+
+  it('does not let a stale reconnect stop a newer chat owner', async () => {
+    const start = deferred()
+    const stop = vi.fn()
+    const reconnectSeq = { current: 0 }
+    const chatGeneration = { current: 1 }
+    const generation = reconnectSeq.current
+    const owner = chatGeneration.current
+
+    // The page/account changed while reconnect's start was in flight.
+    reconnectSeq.current += 1
+    chatGeneration.current += 1
+    stopChatAfterStart(
+      start.promise,
+      () => generation !== reconnectSeq.current && owner === chatGeneration.current,
+      stop
+    )
+
+    start.resolve()
+    await flush()
+    expect(stop).not.toHaveBeenCalled()
+  })
 })

@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { DeviceCodeInfo, InstanceKind, LoaderType, PerfProfileId, VersionSummary } from '@shared/types'
 import { errorMessage, useApp, type ConfirmOptions } from '../context'
+import { rangeFill } from './rangeFill'
 import { Icon } from './Icons'
 import { SkinAvatar } from './SkinAvatar'
 import { Modal, Spinner } from './Feedback'
-
-const rangeFill = (value: number, min: number, max: number): CSSProperties =>
-  ({ '--fill': `${Math.round(((value - min) / Math.max(1, max - min)) * 100)}%` }) as CSSProperties
 
 export function ConfirmModal({
   title,
@@ -314,9 +312,24 @@ export function NewInstanceModal({
         <button className="btn btn-ghost" onClick={onClose} disabled={busy}>
           Cancel
         </button>
-        <button className="btn btn-primary" onClick={() => void create()} disabled={busy || !mcVersion}>
-          <Icon name={kind === 'server' ? 'server' : 'plus'} size={15} />
-          {kind === 'server' ? 'Create server' : 'Create instance'}
+        <button
+          className="btn btn-primary"
+          onClick={() => void create()}
+          disabled={busy || !mcVersion}
+          aria-busy={busy}
+        >
+          {busy ? (
+            <span className="spinner spinner-sm" />
+          ) : (
+            <Icon name={kind === 'server' ? 'server' : 'plus'} size={15} />
+          )}
+          {busy
+            ? kind === 'server'
+              ? 'Creating server…'
+              : 'Creating instance…'
+            : kind === 'server'
+              ? 'Create server'
+              : 'Create instance'}
         </button>
       </div>
     </Modal>

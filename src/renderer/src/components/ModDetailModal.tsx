@@ -269,6 +269,7 @@ export function ModDetailModal({
                           <button
                             className="btn btn-soft btn-sm"
                             disabled={!instanceId || gameRunning || busy !== null}
+                            aria-busy={busy === version.id}
                             onClick={() => void install(version)}
                           >
                             {busy === version.id ? <span className="spinner spinner-sm" /> : <Icon name="download" size={13} />}
@@ -351,9 +352,14 @@ export function ModDetailModal({
                         <small>Shaders, resource packs and extras</small>
                       </span>
                     </label>
-                    <button className="btn btn-primary" disabled={busy !== null} onClick={() => void createFromPack()}>
+                    <button
+                      className="btn btn-primary"
+                      disabled={busy !== null}
+                      aria-busy={busy === 'pack'}
+                      onClick={() => void createFromPack()}
+                    >
                       {busy === 'pack' ? <span className="spinner spinner-sm" /> : <Icon name="plus" size={15} />}
-                      Create instance
+                      {busy === 'pack' ? 'Creating instance…' : 'Create instance'}
                     </button>
                     <span className="hint">Installs the newest pack release as a separate instance.</span>
                   </div>
@@ -362,10 +368,26 @@ export function ModDetailModal({
                     <button
                       className="btn btn-primary"
                       disabled={!instanceId || !latest || gameRunning || busy !== null}
+                      aria-busy={Boolean(latest && busy === latest.id)}
+                      title={
+                        gameRunning
+                          ? 'Close Minecraft before changing mods'
+                          : !instanceId
+                            ? 'Open an instance to install this mod'
+                            : undefined
+                      }
                       onClick={() => void installLatest()}
                     >
-                      {busy && busy !== 'pack' ? <span className="spinner spinner-sm" /> : <Icon name="download" size={15} />}
-                      {latest ? `Install ${latest.versionNumber}` : 'No compatible file'}
+                      {latest && busy === latest.id ? (
+                        <span className="spinner spinner-sm" />
+                      ) : (
+                        <Icon name="download" size={15} />
+                      )}
+                      {latest && busy === latest.id
+                        ? 'Installing…'
+                        : latest
+                          ? `Install ${latest.versionNumber}`
+                          : 'No compatible file'}
                     </button>
                     <span className="hint">
                       {instanceId

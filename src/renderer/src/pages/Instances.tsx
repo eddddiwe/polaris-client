@@ -20,6 +20,7 @@ export function InstancesPage(): JSX.Element {
     releaseNotes?: string
   } | null>(null)
   const [installing, setInstalling] = useState(false)
+  const [checkingUpdates, setCheckingUpdates] = useState(false)
   const [launchingId, setLaunchingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   // Synchronous guards: state/props update after render, which is too late for a second click.
@@ -103,6 +104,8 @@ export function InstancesPage(): JSX.Element {
   }
 
   const checkUpdates = async () => {
+    if (checkingUpdates) return
+    setCheckingUpdates(true)
     try {
       const info = await api.checkForUpdates()
       setUpdateInfo({
@@ -118,6 +121,8 @@ export function InstancesPage(): JSX.Element {
       }
     } catch (error) {
       toast(errorMessage(error), 'error')
+    } finally {
+      setCheckingUpdates(false)
     }
   }
 
@@ -130,7 +135,7 @@ export function InstancesPage(): JSX.Element {
           <p className="page-sub">Isolated game directories, per-instance Java, mods and performance policy.</p>
         </div>
         <div className="page-actions">
-          <button className="btn btn-primary" onClick={openNewInstance}>
+          <button className="btn btn-ghost" onClick={openNewInstance}>
             <Icon name="plus" size={15} /> New instance
           </button>
         </div>
@@ -150,11 +155,23 @@ export function InstancesPage(): JSX.Element {
           <span>{filtered.length} of {instances.length} instances</span>
         </div>
         <div className="page-toolbar-actions">
-          <button className="btn btn-ghost" onClick={importModpack} disabled={importing}>
-            <Icon name="folder" size={15} /> Import .mrpack
+          <button
+            className="btn btn-ghost"
+            onClick={importModpack}
+            disabled={importing}
+            aria-busy={importing}
+          >
+            {importing ? <span className="spinner spinner-sm" /> : <Icon name="folder" size={15} />}{' '}
+            {importing ? 'Importing…' : 'Import .mrpack'}
           </button>
-          <button className="btn btn-ghost" onClick={checkUpdates}>
-            <Icon name="refresh" size={15} /> Check for updates
+          <button
+            className="btn btn-ghost"
+            onClick={checkUpdates}
+            disabled={checkingUpdates}
+            aria-busy={checkingUpdates}
+          >
+            {checkingUpdates ? <span className="spinner spinner-sm" /> : <Icon name="refresh" size={15} />}{' '}
+            {checkingUpdates ? 'Checking…' : 'Check for updates'}
           </button>
         </div>
       </div>
@@ -168,6 +185,7 @@ export function InstancesPage(): JSX.Element {
           <button
             className="btn btn-primary"
             disabled={installing}
+            aria-busy={installing}
             onClick={async () => {
               if (installing) return
               setInstalling(true)
@@ -188,7 +206,8 @@ export function InstancesPage(): JSX.Element {
               }
             }}
           >
-            <Icon name={installing ? 'refresh' : 'download'} size={14} /> {installing ? 'Downloading update...' : 'Download Update'}
+            {installing ? <span className="spinner spinner-sm" /> : <Icon name="download" size={14} />}{' '}
+            {installing ? 'Downloading…' : 'Download update'}
           </button>
         </div>
       )}
@@ -308,28 +327,36 @@ const InstanceCard = memo(function InstanceCard({
             </span>
           </div>
           <button
-            className="icon-btn"
+            className="icon-btn danger"
             aria-label={`Delete ${instance.name}`}
+            title={`Delete ${instance.name}`}
             onClick={handleRemove}
             disabled={preparing || deleting}
           >
-            <Icon name="trash" size={15} />
+            {deleting ? <span className="spinner spinner-sm" /> : <Icon name="trash" size={15} />}
           </button>
         </div>
         <div className="instance-foot">
           <span className="instance-last">{formatRelative(instance.lastPlayed)}</span>
-          <button
-            className={`btn btn-sm ${instance.running ? 'btn-ghost' : 'btn-soft'}`}
-            onClick={handleLaunch}
-            disabled={preparingId !== null || deleting || (gameRunning && !instance.running)}
-          >
-            {preparing ? (
-              <span className="spinner spinner-sm" />
-            ) : (
-              <Icon name={instance.running ? 'monitor' : instance.kind === 'server' ? 'server' : 'play'} size={12} />
-            )}
-            {preparing ? 'Preparing…' : instance.running ? 'Running' : instance.kind === 'server' ? 'Start' : 'Play'}
-          </button>
+          {!instance.running && (
+            <button
+              className="btn btn-sm btn-soft"
+              onClick={handleLaunch}
+              disabled={preparingId !== null || deleting || (gameRunning && !instance.running)}
+              title={
+                gameRunning && !instance.running
+                  ? 'Close the running game before launching another instance'
+                  : undefined
+              }
+            >
+              {preparing ? (
+                <span className="spinner spinner-sm" />
+              ) : (
+                <Icon name={instance.kind === 'server' ? 'server' : 'play'} size={12} />
+              )}
+              {preparing ? 'Preparing…' : instance.kind === 'server' ? 'Start' : 'Play'}
+            </button>
+          )}
         </div>
       </div>
     </article>

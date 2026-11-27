@@ -65,4 +65,14 @@ const disposeButtonGlow = installButtonGlow()
 const hot = (import.meta as ImportMeta & { hot?: { dispose(cb: () => void): void } }).hot
 hot?.dispose(disposeButtonGlow)
 
+// Apply the saved space theme before the first paint. SettingsPage owns
+// changes while it is open; this makes the saved choice survive a restart.
+try {
+  const savedTheme = localStorage.getItem('polaris-space-theme')
+  if (savedTheme) document.body.setAttribute('data-theme', savedTheme)
+} catch {
+  // Storage can be unavailable in an opaque or locked-down origin; the
+  // default theme is still valid.
+}
+
 createRoot(document.getElementById('root') as HTMLElement).render(<App />)

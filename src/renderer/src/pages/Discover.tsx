@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import type { ModCategory, ModrinthSearchHit, ModSortIndex } from '@shared/types'
 import { compactNumber, errorMessage, useApp } from '../context'
 import { Icon } from '../components/Icons'
-import { EmptyState, Spinner } from '../components/Feedback'
+import { EmptyState } from '../components/Feedback'
 import { ModDetailModal } from '../components/ModDetailModal'
 
 type BrowseType = 'mod' | 'modpack'
@@ -204,7 +204,7 @@ export function DiscoverPage(): JSX.Element {
               <Icon name="layers" size={15} /> Open instance
             </button>
           )}
-          <button className="btn btn-primary" onClick={openNewInstance}>
+          <button className="btn btn-ghost" onClick={openNewInstance}>
             <Icon name="plus" size={15} /> New instance
           </button>
         </div>
@@ -367,20 +367,34 @@ export function DiscoverPage(): JSX.Element {
                       <button className="btn btn-ghost btn-sm" onClick={() => setProjectRef(hit.slug)}>
                         Details
                       </button>
-                      <button
-                        className={`btn btn-sm ${installed && !isPack ? 'btn-ghost' : 'btn-soft'}`}
-                        disabled={blocked || busy === hit.projectId || gameRunning || (installed && !isPack)}
-                        onClick={() => void (isPack ? createFromPack(hit) : install(hit))}
-                      >
-                        {busy === hit.projectId ? (
-                          <span className="spinner spinner-sm" />
-                        ) : installed && !isPack ? (
-                          <Icon name="check" size={13} />
-                        ) : (
-                          <Icon name={isPack ? 'plus' : 'download'} size={13} />
-                        )}
-                        {installed && !isPack ? 'Installed' : isPack ? 'Create instance' : 'Install'}
-                      </button>
+                      {installed && !isPack ? (
+                        <span className="badge badge-installed">
+                          <Icon name="check" size={12} /> Installed
+                        </span>
+                      ) : (
+                        <button
+                          className="btn btn-primary btn-sm"
+                          disabled={blocked || busy !== null || gameRunning}
+                          title={
+                            gameRunning
+                              ? 'Close the running game before installing mods'
+                              : blocked
+                                ? instance
+                                  ? 'Create a Fabric instance to install mods'
+                                  : 'Open an instance to install mods'
+                                : undefined
+                          }
+                          aria-busy={busy === hit.projectId}
+                          onClick={() => void (isPack ? createFromPack(hit) : install(hit))}
+                        >
+                          {busy === hit.projectId ? (
+                            <span className="spinner spinner-sm" />
+                          ) : (
+                            <Icon name={isPack ? 'plus' : 'download'} size={13} />
+                          )}
+                          {busy === hit.projectId ? 'Installing…' : isPack ? 'Create instance' : 'Install'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </article>
@@ -389,8 +403,14 @@ export function DiscoverPage(): JSX.Element {
           </div>
           {hits.length < total && (
             <div className="load-more">
-              <button className="btn btn-ghost" onClick={() => void loadMore()} disabled={loadingMore || searching}>
-                {loadingMore ? <Spinner /> : 'Load more'}
+              <button
+                className="btn btn-ghost"
+                onClick={() => void loadMore()}
+                disabled={loadingMore || searching}
+                aria-busy={loadingMore}
+              >
+                {loadingMore ? <span className="spinner spinner-sm" /> : null}
+                {loadingMore ? 'Loading…' : 'Load more'}
               </button>
             </div>
           )}

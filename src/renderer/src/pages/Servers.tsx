@@ -512,8 +512,10 @@ export function ServersPage(): JSX.Element {
                     className="btn btn-ghost btn-sm"
                     onClick={() => void refresh(true)}
                     disabled={refreshing}
+                    aria-busy={refreshing}
                   >
-                    Check again
+                    {refreshing ? <span className="spinner spinner-sm" /> : null}
+                    {refreshing ? 'Checking…' : 'Check again'}
                   </button>
                 </div>
               )}
@@ -830,7 +832,7 @@ export function ServersPage(): JSX.Element {
                           />
                         </button>
                         <button
-                          className="icon-btn"
+                          className="icon-btn danger"
                           aria-label={`Delete ${route.address}`}
                           title="Delete address"
                           disabled={deleting !== null || acting !== null}

@@ -18,8 +18,15 @@ const PresenceBadge = memo(function PresenceBadge({ server, hasUuid, known }: Ba
   if (hasUuid && known) return <span className="badge badge-offline" title="No fresh presence record">No presence</span>
   return <span className="badge badge-warn" title="Presence could not be loaded">Unknown</span>
 })
-type FriendRowProps = { friend: Friend; server?: string; presenceKnown: boolean; removeDisabled: boolean; onRemove: (code: string, name: string) => void }
-const FriendRow = memo(function FriendRow({ friend, server, presenceKnown, removeDisabled, onRemove }: FriendRowProps): JSX.Element {
+type FriendRowProps = {
+  friend: Friend
+  server?: string
+  presenceKnown: boolean
+  removeDisabled: boolean
+  removing: boolean
+  onRemove: (code: string, name: string) => void
+}
+const FriendRow = memo(function FriendRow({ friend, server, presenceKnown, removeDisabled, removing, onRemove }: FriendRowProps): JSX.Element {
   return (
     <div className="friend-row">
       <div className="friend-avatar"><SkinAvatar name={friend.name} uuid={friend.uuid} size={36} radius={10} /></div>
@@ -29,16 +36,27 @@ const FriendRow = memo(function FriendRow({ friend, server, presenceKnown, remov
         {server !== undefined && <span className="friend-server">Playing on {server}</span>}
       </div>
       <PresenceBadge server={server} hasUuid={Boolean(friend.uuid)} known={presenceKnown} />
-      <button className="icon-btn" aria-label={`Remove ${friend.name}`} disabled={removeDisabled} onClick={() => onRemove(friend.code, friend.name)}>
-        <Icon name="trash" size={14} />
+      <button
+        className="icon-btn danger"
+        aria-label={`Remove ${friend.name}`}
+        title={`Remove ${friend.name}`}
+        disabled={removeDisabled}
+        onClick={() => onRemove(friend.code, friend.name)}
+      >
+        {removing ? <span className="spinner spinner-sm" /> : <Icon name="trash" size={14} />}
       </button>
     </div>
   )
 })
-type RequestRowProps = { request: PendingRequest; onRespond: (code: string, action: 'accept' | 'decline') => void }
-const RequestRow = memo(function RequestRow({ request, onRespond }: RequestRowProps): JSX.Element {
+type RequestRowProps = {
+  request: PendingRequest
+  responding: 'accept' | 'decline' | null
+  busy: boolean
+  onRespond: (code: string, action: 'accept' | 'decline') => void
+}
+const RequestRow = memo(function RequestRow({ request, responding, busy, onRespond }: RequestRowProps): JSX.Element {
   return (
-    <div className="friend-row" style={{ borderColor: 'var(--accent-2)' }}>
+    <div className="friend-row">
       <div className="friend-avatar"><SkinAvatar name={request.name} uuid={request.uuid} size={36} radius={10} /></div>
       <div className="friend-info">
         <strong>{request.name}</strong>
@@ -46,11 +64,21 @@ const RequestRow = memo(function RequestRow({ request, onRespond }: RequestRowPr
       </div>
       <span className="badge badge-violet">Pending</span>
       <div className="icon-btn-group">
-        <button className="icon-btn" aria-label={`Accept ${request.name}`} onClick={() => onRespond(request.code, 'accept')}>
-          <Icon name="check" size={12} />
+        <button
+          className="icon-btn"
+          aria-label={`Accept ${request.name}`}
+          disabled={busy}
+          onClick={() => onRespond(request.code, 'accept')}
+        >
+          {responding === 'accept' ? <span className="spinner spinner-sm" /> : <Icon name="check" size={12} />}
         </button>
-        <button className="icon-btn" aria-label={`Decline ${request.name}`} onClick={() => onRespond(request.code, 'decline')}>
-          <Icon name="x" size={12} />
+        <button
+          className="icon-btn"
+          aria-label={`Decline ${request.name}`}
+          disabled={busy}
+          onClick={() => onRespond(request.code, 'decline')}
+        >
+          {responding === 'decline' ? <span className="spinner spinner-sm" /> : <Icon name="x" size={12} />}
         </button>
       </div>
     </div>
@@ -71,6 +99,10 @@ export function FriendsPage(): JSX.Element {
   const [presence, setPresence] = useState<Record<string, PresenceEntry>>(EMPTY_PRESENCE)
   const [presenceKnown, setPresenceKnown] = useState(false)
   const [removing, setRemoving] = useState<string | null>(null)
+  const [responding, setResponding] = useState<{ code: string; action: 'accept' | 'decline' } | null>(null)
+  const respondingRef = useRef(false)
+  const respondSeq = useRef(0)
+  const [retrying, setRetrying] = useState(false)
   const pollBusy = useRef(false)
   const refreshSeq = useRef(0)
   const requestsSeq = useRef(0)
@@ -151,6 +183,9 @@ export function FriendsPage(): JSX.Element {
     setPresenceKnown(false)
     setLoadError(null)
     setRemoving(null)
+    setResponding(null)
+    respondSeq.current += 1
+    respondingRef.current = false
     loadedRef.current = false
     if (!myCode) {
       setLoading(false)
@@ -186,6 +221,16 @@ export function FriendsPage(): JSX.Element {
     }
   }, [api, loadRequests, myCode, refresh])
 
+  const retryLoad = async (): Promise<void> => {
+    if (retrying) return
+    setRetrying(true)
+    try {
+      await refresh()
+    } finally {
+      setRetrying(false)
+    }
+  }
+
   const copyCode = async (): Promise<void> => {
     if (!myCode) return
     try {
@@ -220,7 +265,10 @@ export function FriendsPage(): JSX.Element {
   }
 
   const respondRequest = async (friendCode: string, action: 'accept' | 'decline'): Promise<void> => {
-    if (!myCode) return
+    if (!myCode || respondingRef.current) return
+    respondingRef.current = true
+    const seq = ++respondSeq.current
+    setResponding({ code: friendCode, action })
     try {
       const handled = await settleForAccount(
         api.friendsRespond(friendCode, action),
@@ -234,13 +282,17 @@ export function FriendsPage(): JSX.Element {
       toast(`Friend request ${actionText}`, 'info')
     } catch (error) {
       toast(errorMessage(error), 'error')
+    } finally {
+      if (seq === respondSeq.current) {
+        respondingRef.current = false
+        setResponding(null)
+      }
     }
   }
 
   const removeFriend = async (friendCode: string, name: string): Promise<void> => {
     if (!friendCode || removing) return
     const accountAtConfirm = accountRef.current
-    setRemoving(friendCode)
     try {
       const confirmed = await confirm({
         title: 'Remove friend?',
@@ -249,6 +301,7 @@ export function FriendsPage(): JSX.Element {
         danger: true
       })
       if (!confirmed || accountRef.current !== accountAtConfirm) return
+      setRemoving(friendCode)
       try {
         const result = await settleForAccount(
           api.friendsRemoveMutual(friendCode),
@@ -315,7 +368,7 @@ export function FriendsPage(): JSX.Element {
           <h1>Friends</h1>
           <p className="page-sub">Add friends by their Polaris friend code. Online status comes from presence sharing, which is off by default.</p>
         </div>
-        <button className="btn btn-primary btn-sm" onClick={() => setAddOpen(true)}>
+        <button className="btn btn-primary" onClick={() => setAddOpen(true)}>
           <Icon name="plus" size={14} /> Add friend
         </button>
       </div>
@@ -351,7 +404,13 @@ export function FriendsPage(): JSX.Element {
         ) : (
           <div>
             {pendingRequests.map((req) => (
-              <RequestRow key={req.code} request={req} onRespond={handleRespond} />
+              <RequestRow
+                key={req.code}
+                request={req}
+                responding={responding?.code === req.code ? responding.action : null}
+                busy={responding !== null}
+                onRespond={handleRespond}
+              />
             ))}
           </div>
         )}
@@ -369,8 +428,14 @@ export function FriendsPage(): JSX.Element {
         ) : loadError && friends.length === 0 ? (
           <div className="inline-error" role="alert">
             <span>{loadError}</span>
-            <button className="btn btn-ghost btn-sm" onClick={() => void refresh()}>
-              Retry
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={() => void retryLoad()}
+              disabled={retrying}
+              aria-busy={retrying}
+            >
+              {retrying ? <span className="spinner spinner-sm" /> : null}
+              {retrying ? 'Retrying…' : 'Retry'}
             </button>
           </div>
         ) : friends.length === 0 ? (
@@ -384,6 +449,7 @@ export function FriendsPage(): JSX.Element {
                 server={friend.uuid ? presence[friend.uuid.toLowerCase()]?.server : undefined}
                 presenceKnown={presenceKnown}
                 removeDisabled={removing !== null}
+                removing={removing === friend.code}
                 onRemove={handleRemove}
               />
             ))}

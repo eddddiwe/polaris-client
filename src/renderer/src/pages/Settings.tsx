@@ -5,9 +5,7 @@ import { Icon, PolarisMark, type IconName } from '../components/Icons'
 import { SkinAvatar } from '../components/SkinAvatar'
 import { Switch } from '../components/Feedback'
 import { ACCENTS, ACCENT_LABELS, WALLPAPERS } from '@shared/appearance'
-
-const rangeFill = (value: number, min: number, max: number): CSSProperties =>
-  ({ '--fill': `${Math.round(((value - min) / Math.max(1, max - min)) * 100)}%` }) as CSSProperties
+import { rangeFill } from '../components/rangeFill'
 
 const SPACE_THEMES: { id: string; name: string; preview: string }[] = [
   {
@@ -49,6 +47,11 @@ export function SettingsPage(): JSX.Element {
   const [wallBlur, setWallBlur] = useState(boot.settings.wallpaperBlur)
   const [activeSection, setActiveSection] = useState('accounts')
   const [installing, setInstalling] = useState(false)
+  const [checkingUpdates, setCheckingUpdates] = useState(false)
+  const [rescanning, setRescanning] = useState(false)
+  const [removingAccount, setRemovingAccount] = useState<string | null>(null)
+  const [switchingAccount, setSwitchingAccount] = useState<string | null>(null)
+  const [applyingWallpaper, setApplyingWallpaper] = useState(false)
 
   // Apply space theme to body
   useEffect(() => {
@@ -120,12 +123,16 @@ export function SettingsPage(): JSX.Element {
   }
 
   const rescan = async (): Promise<void> => {
+    if (rescanning) return
+    setRescanning(true)
     try {
       const list = await api.rescanJava()
       await refresh()
       toast(list.length ? `${list.length} Java runtime${list.length === 1 ? '' : 's'} found` : 'No Java runtime found', list.length ? 'success' : 'error')
     } catch (error) {
       toast(errorMessage(error), 'error')
+    } finally {
+      setRescanning(false)
     }
   }
 
@@ -143,6 +150,7 @@ export function SettingsPage(): JSX.Element {
   }
 
   const saveWallpaper = async (): Promise<void> => {
+    if (applyingWallpaper) return
     const url = wallpaperUrl.trim()
     const lowered = url.toLowerCase()
     // Normalize to https: the CSP only serves remote media over https, so
@@ -153,11 +161,47 @@ export function SettingsPage(): JSX.Element {
       toast('Wallpaper URL must be a direct https:// media link', 'error')
       return
     }
-    await setSetting({ wallpaperUrl: normalized })
-    toast(normalized ? 'Custom wallpaper applied' : 'Custom wallpaper cleared', 'success')
+    setApplyingWallpaper(true)
+    try {
+      await setSetting({ wallpaperUrl: normalized })
+      toast(normalized ? 'Custom wallpaper applied' : 'Custom wallpaper cleared', 'success')
+    } finally {
+      setApplyingWallpaper(false)
+    }
+  }
+
+  const checkForUpdates = async (): Promise<void> => {
+    if (checkingUpdates) return
+    setCheckingUpdates(true)
+    try {
+      const info = await api.checkForUpdates()
+      if (info.hasUpdate) {
+        toast(`Update available: v${info.latestVersion}`, 'info')
+      } else {
+        toast('You are on the latest version', 'success')
+      }
+    } catch (error) {
+      toast(errorMessage(error), 'error')
+    } finally {
+      setCheckingUpdates(false)
+    }
+  }
+
+  const switchAccount = async (id: string): Promise<void> => {
+    if (switchingAccount) return
+    setSwitchingAccount(id)
+    try {
+      await api.setActiveAccount(id)
+      await refresh()
+    } catch (error) {
+      toast(errorMessage(error), 'error')
+    } finally {
+      setSwitchingAccount((current) => (current === id ? null : current))
+    }
   }
 
   const removeAccount = async (id: string, name: string): Promise<void> => {
+    if (removingAccount) return
     const confirmed = await confirm({
       title: 'Remove account?',
       message: `${name} will be removed from this launcher. Cached Minecraft data stays on disk. Polaris will also try to delete this account's public proxy addresses.`,
@@ -165,11 +209,14 @@ export function SettingsPage(): JSX.Element {
       danger: true
     })
     if (!confirmed) return
+    setRemovingAccount(id)
     try {
       await api.removeAccount(id)
       await refresh()
     } catch (error) {
       toast(errorMessage(error), 'error')
+    } finally {
+      setRemovingAccount((current) => (current === id ? null : current))
     }
   }
 
@@ -218,8 +265,8 @@ export function SettingsPage(): JSX.Element {
               <span className="eyebrow">Identity</span>
               <h2>Accounts</h2>
             </div>
-            <button className="btn btn-soft btn-sm" onClick={openAccount}>
-              <Icon name="plus" size={14} /> Add
+            <button className="btn btn-primary btn-sm" onClick={openAccount}>
+              <Icon name="plus" size={14} /> Add account
             </button>
           </div>
           <div className="settings-rows">
@@ -244,13 +291,22 @@ export function SettingsPage(): JSX.Element {
                 ) : (
                   <button
                     className="btn btn-soft btn-sm"
-                    onClick={() => void api.setActiveAccount(account.id).then(() => refresh())}
+                    onClick={() => void switchAccount(account.id)}
+                    disabled={switchingAccount !== null}
+                    aria-busy={switchingAccount === account.id}
                   >
-                    Use
+                    {switchingAccount === account.id ? <span className="spinner spinner-sm" /> : null}
+                    {switchingAccount === account.id ? 'Switching…' : 'Use'}
                   </button>
                 )}
-                <button className="icon-btn" aria-label={`Remove ${account.name}`} onClick={() => void removeAccount(account.id, account.name)}>
-                  <Icon name="trash" size={14} />
+                <button
+                  className="icon-btn danger"
+                  aria-label={`Remove ${account.name}`}
+                  title={`Remove ${account.name}`}
+                  disabled={removingAccount !== null}
+                  onClick={() => void removeAccount(account.id, account.name)}
+                >
+                  {removingAccount === account.id ? <span className="spinner spinner-sm" /> : <Icon name="trash" size={14} />}
                 </button>
               </div>
             ))}
@@ -270,8 +326,14 @@ export function SettingsPage(): JSX.Element {
               <h2>Java</h2>
             </div>
             <div className="panel-actions">
-              <button className="btn btn-ghost btn-sm" onClick={() => void rescan()}>
-                <Icon name="refresh" size={14} /> Rescan
+              <button
+                className="btn btn-ghost btn-sm"
+                onClick={() => void rescan()}
+                disabled={rescanning}
+                aria-busy={rescanning}
+              >
+                {rescanning ? <span className="spinner spinner-sm" /> : <Icon name="refresh" size={14} />}{' '}
+                {rescanning ? 'Rescanning…' : 'Rescan'}
               </button>
               <select
                 className="java-version-select"
@@ -286,8 +348,9 @@ export function SettingsPage(): JSX.Element {
                 <option value={21}>Java 21</option>
                 <option value={25}>Java 25</option>
               </select>
-              <button className="btn btn-soft btn-sm" onClick={() => void downloadJava()} disabled={downloadingJava}>
-                {downloadingJava ? <span className="spinner spinner-sm" /> : <Icon name="download" size={14} />} Download
+              <button className="btn btn-primary btn-sm" onClick={() => void downloadJava()} disabled={downloadingJava}>
+                {downloadingJava ? <span className="spinner spinner-sm" /> : <Icon name="download" size={14} />}{' '}
+                {downloadingJava ? 'Downloading…' : 'Download'}
               </button>
               <button className="btn btn-soft btn-sm" onClick={() => void chooseJava()} disabled={choosingJava}>
                 {choosingJava ? <span className="spinner spinner-sm" /> : <Icon name="folder" size={14} />} Choose
@@ -423,20 +486,12 @@ export function SettingsPage(): JSX.Element {
               </div>
               <button
                 className="btn btn-soft btn-sm"
-                onClick={async () => {
-                  try {
-                    const info = await api.checkForUpdates()
-                    if (info.hasUpdate) {
-                      toast(`Update available: v${info.latestVersion}`, 'info')
-                    } else {
-                      toast('You are on the latest version', 'success')
-                    }
-                  } catch (error) {
-                    toast(errorMessage(error), 'error')
-                  }
-                }}
+                onClick={() => void checkForUpdates()}
+                disabled={checkingUpdates}
+                aria-busy={checkingUpdates}
               >
-                <Icon name="refresh" size={14} /> Check for updates
+                {checkingUpdates ? <span className="spinner spinner-sm" /> : <Icon name="refresh" size={14} />}{' '}
+                {checkingUpdates ? 'Checking…' : 'Check for updates'}
               </button>
             </div>
             {boot.updateInfo?.hasUpdate && (
@@ -449,6 +504,7 @@ export function SettingsPage(): JSX.Element {
                 <button
                   className="btn btn-primary"
                   disabled={installing}
+                  aria-busy={installing}
                   onClick={async () => {
                     if (installing) return
                     setInstalling(true)
@@ -469,7 +525,8 @@ export function SettingsPage(): JSX.Element {
                     }
                   }}
                 >
-                  <Icon name={installing ? 'refresh' : 'download'} size={14} /> {installing ? 'Downloading update...' : 'Download Update'}
+                  {installing ? <span className="spinner spinner-sm" /> : <Icon name="download" size={14} />}{' '}
+                  {installing ? 'Downloading…' : 'Download update'}
                 </button>
               </div>
             )}
@@ -486,7 +543,7 @@ export function SettingsPage(): JSX.Element {
               <h2>Space Theme</h2>
             </div>
           </div>
-          <ThemeGrid theme={spaceTheme} onSelect={selectTheme} />
+          <ThemeGrid theme={spaceTheme} accent={boot.settings.accent} onSelect={selectTheme} />
 
           <div className="field">
             <label>Accent color</label>
@@ -546,8 +603,14 @@ export function SettingsPage(): JSX.Element {
                     if (event.key === 'Enter') void saveWallpaper()
                   }}
                 />
-                <button className="btn btn-soft btn-sm" onClick={() => void saveWallpaper()}>
-                  Apply
+                <button
+                  className="btn btn-primary btn-sm"
+                  onClick={() => void saveWallpaper()}
+                  disabled={applyingWallpaper}
+                  aria-busy={applyingWallpaper}
+                >
+                  {applyingWallpaper ? <span className="spinner spinner-sm" /> : null}
+                  {applyingWallpaper ? 'Applying…' : 'Apply'}
                 </button>
               </div>
             </div>
@@ -667,16 +730,33 @@ export function SettingsPage(): JSX.Element {
   )
 }
 
-const ThemeGrid = memo(({ theme, onSelect }: { theme: string; onSelect: (id: string) => void }) => (
+const ThemeGrid = memo(({ theme, accent, onSelect }: { theme: string; accent: string; onSelect: (id: string) => void }) => (
   <div className="space-theme-grid">
     {SPACE_THEMES.map((item) => (
       <button
         key={item.id}
         className={`space-theme-card ${theme === item.id ? 'active' : ''}`}
-        style={{ background: item.preview }}
+        style={{ background: item.preview, '--preview-accent': accent } as CSSProperties}
         onClick={() => onSelect(item.id)}
         aria-pressed={theme === item.id}
       >
+        <span className="theme-preview" aria-hidden="true">
+          <span className="theme-preview-sidebar">
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+          <span className="theme-preview-main">
+            <span className="theme-preview-head" />
+            <span className="theme-preview-hero" />
+            <span className="theme-preview-stats">
+              <i />
+              <i />
+              <i />
+            </span>
+          </span>
+        </span>
         <span className="space-theme-name">{item.name}</span>
         {theme === item.id && <span className="space-theme-check"><Icon name="check" size={12} /></span>}
       </button>
@@ -696,7 +776,15 @@ const ToggleRow = memo(function ToggleRow({
   onChange: (value: boolean) => void
 }): JSX.Element {
   return (
-    <div className="setting-row">
+    <div
+      className="setting-row toggle-row"
+      onClick={(event) => {
+        // The switch itself handles its own click; the rest of the row is a
+        // larger mouse target that performs the same toggle.
+        if ((event.target as HTMLElement).closest('button')) return
+        onChange(!checked)
+      }}
+    >
       <div>
         <strong>{title}</strong>
         <span>{body}</span>

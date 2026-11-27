@@ -3,6 +3,7 @@ import type { HardwareInfo, PerfPlan, PerfProfileId } from '@shared/types'
 import { errorMessage, useApp } from '../context'
 import { Icon } from '../components/Icons'
 import { EmptyState, Spinner, Switch } from '../components/Feedback'
+import { rangeFill } from '../components/rangeFill'
 
 const PLAN_DEBOUNCE_MS = 120
 const TIERS = [
@@ -25,6 +26,7 @@ export function PerformancePage(): JSX.Element {
   const [memory, setMemory] = useState(instance?.memoryMb ?? hardware.recommendedMemoryMb)
   const [plan, setPlan] = useState<PerfPlan | null>(null)
   const [planError, setPlanError] = useState<string | null>(null)
+  const [planLoading, setPlanLoading] = useState(false)
   const [planNonce, setPlanNonce] = useState(0)
   const [busy, setBusy] = useState(false)
   const [scanning, setScanning] = useState(false)
@@ -42,6 +44,7 @@ export function PerformancePage(): JSX.Element {
     // A retry (or a changed input) must not leave the previous failure on
     // screen while the new plan is in flight.
     setPlanError(null)
+    setPlanLoading(true)
     const timer = window.setTimeout(() => {
       api
         .planPerformance(instance.id, profile, memory)
@@ -56,6 +59,9 @@ export function PerformancePage(): JSX.Element {
           // result of the failed request.
           setPlan(null)
           setPlanError(errorMessage(error))
+        })
+        .finally(() => {
+          if (!cancelled) setPlanLoading(false)
         })
     }, PLAN_DEBOUNCE_MS)
     return () => {
@@ -196,13 +202,19 @@ export function PerformancePage(): JSX.Element {
 
       <div className="perf-grid">
         <div className="perf-main">
-          <section className="panel">
+          <section className="panel" aria-busy={planLoading}>
             <div className="panel-head">
               <div>
                 <span className="eyebrow">Frame policy</span>
                 <h2>Choose a profile</h2>
               </div>
-              <span className="panel-hint">Applies options.txt + JVM flags</span>
+              <span className="panel-hint">
+                {planLoading ? (
+                  <><span className="spinner spinner-sm" /> Recalculating…</>
+                ) : (
+                  'Applies options.txt + JVM flags'
+                )}
+              </span>
             </div>
             <ProfileGrid profile={profile} onSelect={setProfile} />
 
@@ -218,6 +230,7 @@ export function PerformancePage(): JSX.Element {
                 max={maxMemory}
                 step={512}
                 value={memory}
+                style={rangeFill(memory, 2048, maxMemory)}
                 onChange={(event) => setMemory(Number(event.target.value))}
               />
               <span className="hint">
@@ -397,7 +410,13 @@ function ToggleRow({
   onChange: (value: boolean) => void
 }): JSX.Element {
   return (
-    <div className="setting-row">
+    <div
+      className="setting-row toggle-row"
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest('button')) return
+        onChange(!checked)
+      }}
+    >
       <div>
         <strong>{title}</strong>
         <span>{body}</span>

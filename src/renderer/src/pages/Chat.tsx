@@ -142,11 +142,13 @@ export function ChatPage(): JSX.Element {
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const [connection, setConnection] = useState<Connection>('disconnected')
+  const [reconnecting, setReconnecting] = useState(false)
   const [typing, setTyping] = useState<{ from: string; name: string } | null>(null)
   const [filter, setFilter] = useState('')
 
   const selectedRef = useRef<string | null>(null)
   const loadedRef = useRef<Set<string>>(new Set())
+  const reconnectSeq = useRef(0)
   const seenRef = useRef<Set<string>>(new Set())
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const stickRef = useRef(true)
@@ -309,6 +311,7 @@ export function ChatPage(): JSX.Element {
       toast(errorMessage(error), 'error')
     })
     return () => {
+      reconnectSeq.current += 1
       offMessage()
       offTyping()
       offState()
@@ -425,6 +428,28 @@ export function ChatPage(): JSX.Element {
     )
   }
 
+  const reconnect = async (): Promise<void> => {
+    if (reconnecting) return
+    const generation = reconnectSeq.current
+    const owner = chatGeneration.current
+    setReconnecting(true)
+    const starting = api.chatStart()
+    // If the page/account changed while registration was in flight, stop only
+    // when no newer chat owner has taken over.
+    stopChatAfterStart(
+      starting,
+      () => generation !== reconnectSeq.current && owner === chatGeneration.current,
+      () => void api.chatStop()
+    )
+    try {
+      await starting
+    } catch (error) {
+      toast(errorMessage(error), 'error')
+    } finally {
+      setReconnecting(false)
+    }
+  }
+
   const typingInThread = typing && selected ? typing.from === selected : false
 
   return (
@@ -441,10 +466,13 @@ export function ChatPage(): JSX.Element {
         <div className="chat-status-group">
           {connection === 'disconnected' && (
             <button
-              className="btn btn-ghost btn-sm"
-              onClick={() => void api.chatStart().catch((error) => toast(errorMessage(error), 'error'))}
+              className="btn btn-ghost"
+              onClick={() => void reconnect()}
+              disabled={reconnecting}
+              aria-busy={reconnecting}
             >
-              <Icon name="refresh" size={13} /> Reconnect
+              {reconnecting ? <span className="spinner spinner-sm" /> : <Icon name="refresh" size={13} />}{' '}
+              {reconnecting ? 'Reconnecting…' : 'Reconnect'}
             </button>
           )}
           <span className={`chat-status chat-status-${connection}`}>
@@ -516,6 +544,7 @@ export function ChatPage(): JSX.Element {
                       key={friend.code}
                       type="button"
                       className={`chat-list-row${selected === friend.code ? ' active' : ''}`}
+                      aria-current={selected === friend.code ? 'true' : undefined}
                       onClick={() => chooseFriend(friend.code)}
                     >
                       <SkinAvatar name={friend.name} uuid={friend.uuid} size={34} radius={10} />
