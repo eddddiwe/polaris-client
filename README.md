@@ -4,6 +4,8 @@ A performance-focused Minecraft launcher and client platform for Windows, with L
 source. Polaris combines a Prism-style instance manager with a hardware-aware performance stack,
 Modrinth discovery, and a customization layer for both the launcher and the game.
 
+**Website:** [polaris-client.pages.dev](https://polaris-client.pages.dev) · **Download:** [latest release](https://github.com/eddddiwe/polaris-client/releases/latest)
+
 - **Instances** — isolated game directories, per-instance memory, Java, JVM arguments and performance profiles. Vanilla, Fabric and headless dedicated servers are supported.
 - **Modpacks** — browse Modrinth modpacks and install a release as a new instance: required files, optional files, `.mrpack` overrides and a persisted pack reference. Client and server packs can carry hardware gates such as `requires: nvidia`; skipped mods keep a reason.
 - **Version-matched modding** — curated Performance, server, QoL, HUD and Visual stacks resolve through Modrinth, install dependencies, and skip anything that does not support the instance's exact Minecraft version. Mods can only be installed into Fabric instances.
@@ -15,7 +17,7 @@ Modrinth discovery, and a customization layer for both the launcher and the game
 - **Polaris identity** — an original four-point star mark used by the app icon, title bar, renderer and showcase site. `build/icon.svg` is the source; `npm run icons` regenerates the PNG and ICO.
 - **Clean-room UI** — Electron 45, React 19 and TypeScript with a context-isolated preload bridge.
 
-![Polaris Client home screen](site/assets/screenshots/home.jpg)
+![Polaris Client home screen](site/assets/screenshots/home-0.6.1.jpg)
 
 ## Status
 
@@ -34,13 +36,13 @@ Known gaps:
 
 | Home | Per-instance performance |
 | --- | --- |
-| ![Polaris home screen](site/assets/screenshots/home.jpg) | ![Per-instance performance plan](site/assets/screenshots/performance.jpg) |
+| ![Polaris home screen](site/assets/screenshots/home-0.6.1.jpg) | ![Per-instance performance plan](site/assets/screenshots/performance-0.6.1.jpg) |
 
-| Appearance | In-game panel |
+| Appearance | Instance library |
 | --- | --- |
-| ![Appearance settings](site/assets/screenshots/appearance.jpg) | ![In-game options panel](site/assets/screenshots/game-ui.jpg) |
+| ![Appearance settings](site/assets/screenshots/appearance-0.6.1.jpg) | ![Instance library](site/assets/screenshots/instances-0.6.1.jpg) |
 
-The full gallery, including in-game-panel and instance-library shots, is available locally. The screenshots are captured from the renderer mock, so no real account data is shown.
+The full current gallery is live at [polaris-client.pages.dev/#screenshots](https://polaris-client.pages.dev/#screenshots). The screenshots are captured from the renderer mock, so no real account data is shown.
 
 ## Getting started
 
