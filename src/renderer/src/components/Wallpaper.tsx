@@ -78,7 +78,7 @@ export function Wallpaper(): JSX.Element | null {
       style={style}
       aria-hidden="true"
     >
-      {mediaOk &&
+      {custom && mediaOk &&
         (isVideo ? (
           <video
             key={url}

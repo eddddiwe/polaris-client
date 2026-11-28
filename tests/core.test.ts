@@ -438,6 +438,30 @@ describe('settings', () => {
     expect(normalizeSettings({ ...defaultSettings(root), inGameChat: false }, root).inGameChat).toBe(false)
     expect(normalizeSettings(defaultSettings(root), root).inGameChat).toBe(true)
   })
+
+  it('migrates removed wallpaper presets to Aurora', () => {
+    const root = 'C:\\data'
+    for (const wallpaper of ['grid', 'custom', 'none'] as const) {
+      expect(normalizeSettings({ ...defaultSettings(root), wallpaper }, root).wallpaper).toBe('aurora')
+    }
+    expect(normalizeSettings({ ...defaultSettings(root), wallpaper: 'starfield' }, root).wallpaper).toBe('starfield')
+  })
+
+  it('clears a retired custom wallpaper URL', () => {
+    const root = 'C:\\data'
+    const migrated = normalizeSettings(
+      { ...defaultSettings(root), wallpaper: 'custom', wallpaperUrl: 'https://example.test/loop.gif' },
+      root
+    )
+    expect(migrated.wallpaper).toBe('aurora')
+    expect(migrated.wallpaperUrl).toBe('')
+
+    const stale = normalizeSettings(
+      { ...defaultSettings(root), wallpaper: 'nebula', wallpaperUrl: 'https://example.test/loop.gif' },
+      root
+    )
+    expect(stale.wallpaperUrl).toBe('')
+  })
 })
 
 describe('in-game interface options', () => {

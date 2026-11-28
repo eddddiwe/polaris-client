@@ -78,14 +78,19 @@ export class SettingsStore {
 
 export function normalizeSettings(input: Settings, root: string): Settings {
   const wallpapers = new Set<WallpaperPreset>(WALLPAPERS.map((item) => item.id))
+  const wallpaper = wallpapers.has(input.wallpaper) ? input.wallpaper : 'aurora'
   return {
     ...input,
     inGameChat: input.inGameChat !== false,
     dataDir: root,
     memoryMb: clamp(input.memoryMb, 1024, 32768),
     accent: typeof input.accent === 'string' && /^#[0-9a-f]{6}$/i.test(input.accent) ? input.accent : '#7c5cff',
-    wallpaper: wallpapers.has(input.wallpaper) ? input.wallpaper : 'aurora',
-    wallpaperUrl: typeof input.wallpaperUrl === 'string' ? input.wallpaperUrl.trim().slice(0, 2048) : '',
+    wallpaper,
+    // Retired custom media must not leave a remote URL behind with no UI to clear it.
+    wallpaperUrl:
+      wallpaper === 'custom' && typeof input.wallpaperUrl === 'string'
+        ? input.wallpaperUrl.trim().slice(0, 2048)
+        : '',
     wallpaperDim: clamp(input.wallpaperDim, 0, 90),
     wallpaperBlur: clamp(input.wallpaperBlur, 0, 30),
     wallpaperMotion: Boolean(input.wallpaperMotion)

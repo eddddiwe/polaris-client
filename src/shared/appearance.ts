@@ -9,10 +9,7 @@ export interface WallpaperOption {
 export const WALLPAPERS: WallpaperOption[] = [
   { id: 'aurora', name: 'Aurora', blurb: 'Slow polar light over deep space.' },
   { id: 'nebula', name: 'Nebula', blurb: 'A violet and cyan cloud lit from within.' },
-  { id: 'starfield', name: 'Starfield', blurb: 'Quiet drift through a dense star field.' },
-  { id: 'grid', name: 'Night Grid', blurb: 'Synthwave horizon over a neon grid.' },
-  { id: 'custom', name: 'Your media', blurb: 'A direct GIF, WebP or MP4 link.' },
-  { id: 'none', name: 'None', blurb: 'Keep the original midnight gradient.' }
+  { id: 'starfield', name: 'Starfield', blurb: 'Quiet drift through a dense star field.' }
 ]
 
 export const ACCENTS = ['#8b5cf6', '#22d3ee', '#f472b6', '#34d399', '#fbbf24', '#fb7185']
