@@ -9,7 +9,7 @@ Modrinth discovery, and a customization layer for both the launcher and the game
 - **Version-matched modding** — curated Performance, server, QoL, HUD and Visual stacks resolve through Modrinth, install dependencies, and skip anything that does not support the instance's exact Minecraft version. Mods can only be installed into Fabric instances.
 - **Project pages and updates** — search with sort and category filters, open gallery/description pages, pick any compatible release, and update every tracked mod with one batch hash lookup.
 - **Hardware-aware tuning** — CPU/GPU/RAM/Java detection assigns one of four tiers and produces Competitive, Balanced or Quality plans. Plans write a timestamped backup of `options.txt` and generate Aikar, low-latency G1 or Generational ZGC JVM flags.
-- **Appearance** — launcher wallpapers (aurora presets, animated gradients, and direct GIF/WebP/MP4 links), accent colors and motion controls. The in-game panel writes whitelisted vanilla `options.txt` keys for GUI scale, FOV, brightness, chat opacity and scale, screen effects, and the attack indicator, with a timestamped backup first.
+- **Appearance** — launcher wallpapers (Aurora, Nebula and Starfield scenes), accent colors and motion controls. The in-game panel writes whitelisted vanilla `options.txt` keys for GUI scale, FOV, brightness, chat opacity and scale, screen effects, and the attack indicator, with a timestamped backup first.
 - **Launcher discipline** — optionally minimize the launcher and lower its process priority while Minecraft runs, pause launcher animations, and hard-link official launcher caches to save bandwidth and disk.
 - **Accounts** — offline accounts work out of the box. Microsoft sign-in uses the device-code flow with an Azure public-client ID that you supply, so Polaris never ships or borrows an OAuth client.
 - **Polaris identity** — an original four-point star mark used by the app icon, title bar, renderer and showcase site. `build/icon.svg` is the source; `npm run icons` regenerates the PNG and ICO.
@@ -19,7 +19,7 @@ Modrinth discovery, and a customization layer for both the launcher and the game
 
 ## Status
 
-Polaris is at **0.6.0**. Installation, Fabric mod loading, launching, log capture, mod install/remove/toggle, curated packs, update checks, `.mrpack` modpack planning, dedicated server launch, hosted servers through the public relay, performance plans, `options.txt` writes, launcher appearance, the in-game PolarisConfig menu and the HUD are implemented. Core logic is covered by unit tests. Game installation and Fabric loading have been exercised against live Minecraft 26.3; modpack and server flows should be treated as new.
+Polaris is at **0.6.1**. Installation, Fabric mod loading, launching, log capture, mod install/remove/toggle, curated packs, update checks, `.mrpack` modpack planning, dedicated server launch, hosted servers through the public relay, performance plans, `options.txt` writes, launcher appearance, the in-game PolarisConfig menu and the HUD are implemented. Core logic is covered by unit tests. Game installation and Fabric loading have been exercised against live Minecraft 26.3; modpack and server flows should be treated as new.
 
 Known gaps:
 
@@ -28,7 +28,7 @@ Known gaps:
 - Dedicated servers are managed locally by this launcher; there is no remote panel or multi-user management.
 - Animated wallpapers apply to the launcher. The in-game panel only edits vanilla `options.txt`; no UI mods are injected, and an animated in-game wallpaper would need a client mod, so it is roadmap.
 - Windows 10/11 is the primary target. Linux packaging is available from source (`npm run dist:linux`) and CI builds an AppImage, but Linux runtime support is experimental. macOS is untested.
-- The Windows installer and portable build are unsigned, so SmartScreen may warn. Verify the published SHA-256 before running the file, and sign with a certificate you control before wide distribution.
+- Windows builds from this checkout are unsigned by default; the 0.6.1 installer was signed with the project's self-signed certificate. On a clean machine Windows may show an unknown publisher and SmartScreen may still warn. Verify the published SHA-256 before running the file, and use a publicly trusted certificate before wide distribution.
 
 ## Screenshots
 
@@ -53,7 +53,7 @@ npm.cmd run test            # unit tests
 npm.cmd run typecheck
 npm.cmd run build           # production bundles into out/
 npm.cmd run dist            # current platform: installer on Windows, AppImage on Linux
-npm.cmd run dist:win        # NSIS installer (signed when CSC_LINK is set): dist/Polaris-Setup-0.6.0.exe
+npm.cmd run dist:win        # NSIS installer (signed when CSC_LINK is set): dist/Polaris-Setup-0.6.1.exe
 npm.cmd run dist:win:portable
 npm.cmd run dist:linux      # Linux AppImage (run on Linux or WSL2)
 npm.cmd run icons           # regenerate the PNG/ICO icon set from build/icon.svg
@@ -63,7 +63,7 @@ npm.cmd run icons           # regenerate the PNG/ICO icon set from build/icon.sv
 
 ### Windows installer
 
-`npm.cmd run release:win` builds the NSIS installer, copies it to `site/public/downloads/Polaris-Setup.exe`, writes the SHA-256 manifest, and rebuilds `out/site`. The installer is per-user (no elevation prompt), unsigned, and registers an uninstaller in Windows Apps & features. Because it is unsigned, SmartScreen may ask you to confirm; verify the SHA-256 shown in `downloads/latest.json` first.
+`npm.cmd run release:win` builds the NSIS installer, copies it to `site/public/downloads/Polaris-Setup.exe`, writes the SHA-256 manifest, and rebuilds `out/site`. The installer is per-user (no elevation prompt), registers an uninstaller in Windows Apps & features, and is unsigned unless you sign it. The 0.6.1 build was signed with the project's self-signed certificate; on a clean machine SmartScreen may still warn. Verify the SHA-256 shown in `downloads/latest.json` before running it.
 
 ### Linux builds
 
@@ -82,7 +82,7 @@ Without `POLARIS_HOME`, Polaris stores data in `%APPDATA%\Polaris` on Windows an
 
 ## Appearance
 
-Launcher appearance supports wallpaper presets, an animated aurora, direct GIF/WebP/MP4 wallpaper links, dim/blur tuning, accent colors and reduced-motion behavior. The in-game options panel is a careful writer, not a mod injector: it only edits whitelisted vanilla keys in `options.txt`, creates a timestamped backup before writing, and asks you to close the game first. In-game animated wallpapers are not faked.
+Launcher appearance supports three painted wallpaper scenes (Aurora, Nebula and Starfield), dim/blur tuning, accent colors, and reduced-motion behavior. The in-game options panel is a careful writer, not a mod injector: it only edits whitelisted vanilla keys in `options.txt`, creates a timestamped backup before writing, and asks you to close the game first. In-game animated wallpapers are not faked.
 
 ## Microsoft accounts
 

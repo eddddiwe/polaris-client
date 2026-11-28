@@ -125,9 +125,10 @@ slow the game.
 
 ## Appearance
 
-`src/shared/appearance.ts` defines the wallpaper presets and accent colors. Settings persist the
-selected wallpaper, a direct GIF/WebP/MP4 URL, dim/blur tuning, motion preference and accent in
-`settings.json`. The renderer applies these through CSS variables; it never loads remote code.
+`src/shared/appearance.ts` defines the three built-in wallpaper scenes and accent colors. Settings
+persist the selected wallpaper, dim/blur tuning, motion preference and accent in `settings.json`.
+Legacy custom, grid and none values are normalized to Aurora during load. The renderer applies
+these through CSS variables; it never loads remote code.
 
 `readGameUi`/`writeGameUi` in `src/core/performance.ts` parse and update only whitelisted vanilla
 `options.txt` keys: GUI scale, FOV, brightness, chat opacity, chat scale, screen effects and the
