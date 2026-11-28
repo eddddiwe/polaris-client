@@ -59,24 +59,26 @@ Linux it builds the AppImage.
 
 ## Publish the installer with the site
 
-The static showcase has a real download action. After building the installer:
+The static showcase downloads the installer through a 302 redirect in
+`site/public/_redirects` to the versioned GitHub release asset. This keeps the
+Cloudflare Pages upload small; do not copy the ~100 MB installer into
+`site/public/downloads`.
 
-```powershell
-npm.cmd run release:win
-```
+After building and signing `dist/Polaris-Setup-<version>.exe`:
 
-That command:
+1. publish the exact signed installer as `Polaris-Setup-<version>.exe` on the
+   GitHub release `v<version>`,
+2. run `npm.cmd run sync:download` to refresh `latest.json`, `.sha256`, and the
+   redirect for the current package version,
+3. run `npm.cmd run build:site`, and
+4. deploy `out/site` (for the Cloudflare Pages project `polaris-client`, run
+   `npx wrangler pages publish out/site --project-name polaris-client`).
 
-1. builds the NSIS installer,
-2. copies it to `site/public/downloads/Polaris-Setup.exe` (stable URL),
-3. computes the SHA-256 and writes `site/public/downloads/latest.json` and `.sha256`, and
-4. rebuilds `out/site`.
-
-Deploy the entire `out/site` folder, including `downloads/`. The download link is relative, so it
-works from a domain root or a subpath. The page reads `downloads/latest.json` for the size and
-hash; if the manifest is missing, it changes the primary action to the source-build instructions
-instead of leaving a dead link. If your host does not allow large binaries, host the installer on
-a release/CDN and point the download link and manifest at that URL.
+The manifest is gitignored; deploy the built `out/site`, not a fresh checkout.
+The download link is a stable alias, so the page works from a domain root or a
+subpath. If the manifest is missing, the page falls back to source-build
+instructions instead of leaving a dead link. If you choose to host the
+installer locally instead, update `_redirects` and the manifest together.
 
 ## Linux AppImage
 
@@ -143,39 +145,40 @@ npm run dist:linux
 
 ## GitHub Actions
 
-`.github/workflows/build.yml` runs on manual dispatch and on `v*` tags:
+`.github/workflows/build.yml` is manual-dispatch only. It builds and tests both platforms and
+uploads the artifacts for review, but it does not publish a GitHub Release and does not sign the
+Windows installer:
 
 - **Windows job:** typecheck, tests, `npm run dist:win`, uploads `dist/*.exe`.
 - **Linux job:** typecheck, tests, `npm run dist:linux`, uploads `dist/*.AppImage`.
-- **Release job:** on a tag, downloads both artifact sets and attaches the installer and AppImage
-  to a GitHub Release.
 
-A release flow is therefore:
+Signed releases are published manually from the exact signed installer:
 
-```bash
-git tag v0.3.1
-git push origin v0.3.1
+```powershell
+gh release create v0.6.1 dist/Polaris-Setup-0.6.1.exe `
+  --title "Polaris Client 0.6.1" --notes-file docs/releases/0.6.1.md
 ```
 
-The release assets are the public download source. The static site's bundled installer is built
-with `npm run release:win`; if you prefer release assets, point the site's download link at the
-release URL and keep the same `latest.json` metadata.
+Then verify the uploaded asset digest, refresh the site manifest/redirect, and deploy `out/site`
+as described above. Never publish an unsigned CI rebuild under a signed release note.
 
 ## Artifact summary
 
 | Command | Host | Output |
 | --- | --- | --- |
-| `npm run dist:win` | Windows | `dist/Polaris-Setup-<version>.exe` (NSIS, per-user, unsigned) |
+| `npm run dist:win` | Windows | `dist/Polaris-Setup-<version>.exe` (NSIS, per-user, unsigned unless signed separately) |
 | `npm run dist:win:portable` | Windows | `dist/Polaris-Client-<version>-x64.exe` (portable) |
 | `npm run dist:linux` | Linux / WSL2 | `dist/Polaris-Client-<version>-x86_64.AppImage` |
-| `npm run release:win` | Windows | Installer + `site/public/downloads` + `out/site` |
-| `npm run build:site` | Any | `out/site` (with whatever is in `site/public`) |
+| `npm run sync:download` | Windows | `site/public/downloads/{latest.json,.sha256}` + versioned redirect |
+| `npm run build:site` | Any | `out/site` (manifest and redirect, no large installer) |
 
 ## Troubleshooting
 
-**SmartScreen says Windows protected your PC.** The build is unsigned. Verify the SHA-256 from the
-site or `downloads/latest.json`, choose **More info**, then **Run anyway** only if you trust the
-file. Signing requires a certificate you control; the project does not ship one.
+**SmartScreen says Windows protected your PC.** Builds are unsigned unless you sign them
+separately. The 0.6.1 installer is signed with the project's self-signed certificate, which is
+trusted only on the build machine; a clean machine may still show an unknown publisher. Verify
+the SHA-256 from the site or `downloads/latest.json`, choose **More info**, then **Run anyway**
+only if you trust the file. Signing requires a certificate you control; the project does not ship one.
 
 **`dist:win` refuses to run on Linux.** That is intentional. Use a Windows host or the Windows CI
 job for NSIS; use `dist:linux` on Linux.
@@ -191,8 +194,9 @@ inside a Flatpak/Snap sandbox may not be visible to the launcher; select the exe
 still selects a tier from CPU and RAM; an unknown GPU is treated conservatively.
 
 **The site download is missing after a build.** `npm run build:site` only copies what exists in
-`site/public`. Run `npm run sync:download` after building the installer, or use
-`npm run release:win`. The page will fall back to build instructions when the manifest is absent.
+`site/public`. Publish the signed installer, then run `npm run sync:download` and rebuild. The
+manifest is gitignored, so deploy the built `out/site` rather than a clean checkout. The page
+falls back to build instructions when the manifest is absent.
 
 **The installer is too large for the host.** Serve it from a GitHub Release or object storage and
 update `site/public/downloads/latest.json` plus the download link. Do not fabricate a hosted URL

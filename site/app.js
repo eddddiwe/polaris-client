@@ -655,7 +655,7 @@
       shotIndex = (index + shots.length) % shots.length
       const shot = shots[shotIndex]
       const thumb = $('img', shot)
-      lightboxImage.src = shot.dataset.full || thumb.src
+      lightboxImage.src = thumb.currentSrc || thumb.src
       lightboxImage.alt = thumb.alt
       lightboxTitle.textContent = shot.dataset.title || 'Screenshot'
       lightboxCaption.textContent = shot.dataset.caption || ''
@@ -698,7 +698,8 @@
   } else {
     shots.forEach((shot) => {
       shot.addEventListener('click', () => {
-        const full = shot.dataset.full
+        const thumb = $('img', shot)
+        const full = thumb ? thumb.currentSrc || thumb.src : ''
         if (full) window.open(full, '_blank', 'noopener')
       })
     })

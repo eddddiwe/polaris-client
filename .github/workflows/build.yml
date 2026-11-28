@@ -2,9 +2,6 @@ name: Build installers
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - 'v*'
 
 permissions:
   contents: read
@@ -87,36 +84,3 @@ jobs:
           name: polaris-linux
           path: dist/*.AppImage
           if-no-files-found: error
-
-  release:
-    name: GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs:
-      - windows
-      - linux
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download Windows installer
-        uses: actions/download-artifact@v4
-        with:
-          name: polaris-windows
-          path: release-assets/windows
-
-      - name: Download Linux AppImage
-        uses: actions/download-artifact@v4
-        with:
-          name: polaris-linux
-          path: release-assets/linux
-
-      - name: Attach installers to the release
-        uses: softprops/action-gh-release@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          files: |
-            release-assets/windows/*.exe
-            release-assets/linux/*.AppImage
-          fail_on_unmatched_files: true
-          generate_release_notes: true

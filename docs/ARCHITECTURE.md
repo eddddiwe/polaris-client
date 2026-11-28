@@ -214,14 +214,14 @@ the app.
   the old single-file portable target.
 - Linux: `npm run dist:linux` produces an AppImage. Debian packaging is not configured because it
   would require a real package homepage and maintainer email; AppImage is the supported CI path.
-- `scripts/sync-site-download.cjs` copies the installer to
-  `site/public/downloads/Polaris-Setup.exe`, computes its SHA-256, and writes `latest.json` for the
-  site. Vite copies `site/public` into `out/site`, so the deployed site serves the installer and
-  manifest together. If the manifest is absent, the page switches its primary call to action to
-  the source-build instructions instead of leaving a dead download.
-- `.github/workflows/build.yml` builds and tests both platforms and attaches the artifacts to a
-  GitHub Release for `v*` tags. The Windows installer is built on Windows; the Linux AppImage is
-  built on Ubuntu.
+- `scripts/sync-site-download.cjs` verifies the versioned signed installer, writes
+  `site/public/downloads/latest.json` and `.sha256`, and refreshes the stable
+  `/downloads/Polaris-Setup.exe` redirect to the GitHub release asset. The installer itself is
+  not copied into `out/site`, keeping the Pages upload small. If the manifest is absent, the page
+  falls back to source-build instructions instead of leaving a dead download.
+- `.github/workflows/build.yml` is manual-dispatch only. It builds and tests both platforms and
+  uploads unsigned artifacts for review; it does not publish a GitHub Release. Signed Windows
+  releases are published manually from the exact signed installer.
 
 ## Public server proxies
 

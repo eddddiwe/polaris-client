@@ -63,7 +63,7 @@ npm.cmd run icons           # regenerate the PNG/ICO icon set from build/icon.sv
 
 ### Windows installer
 
-`npm.cmd run release:win` builds the NSIS installer, copies it to `site/public/downloads/Polaris-Setup.exe`, writes the SHA-256 manifest, and rebuilds `out/site`. The installer is per-user (no elevation prompt), registers an uninstaller in Windows Apps & features, and is unsigned unless you sign it. The 0.6.1 build was signed with the project's self-signed certificate; on a clean machine SmartScreen may still warn. Verify the SHA-256 shown in `downloads/latest.json` before running it.
+Publish the exact signed installer to a GitHub release, then run `npm.cmd run sync:download` to refresh `site/public/downloads/latest.json`, `.sha256`, and the stable redirect, and `npm.cmd run build:site` to build `out/site`. The installer is per-user (no elevation prompt), registers an uninstaller in Windows Apps & features, and is unsigned unless you sign it. The 0.6.1 build was signed with the project's self-signed certificate; on a clean machine SmartScreen may still warn. Verify the SHA-256 shown in `downloads/latest.json` before running it.
 
 ### Linux builds
 

@@ -2,18 +2,18 @@
 'use strict'
 
 /*
- * Publish the Windows installer with the static site.
+ * Write the download manifest for the static site.
  *
- * electron-builder writes dist/Polaris-Setup-<version>.exe. This script copies
- * the current installer to site/public/downloads/Polaris-Setup.exe (a stable
- * URL), writes a small manifest with its size and SHA-256, and leaves both for
- * Vite to copy into out/site/downloads.
+ * The site's /downloads/Polaris-Setup.exe route redirects to the GitHub
+ * release asset. This script does not copy the installer into the Pages
+ * upload; it verifies the versioned installer, writes latest.json/.sha256,
+ * and refreshes the redirect for the current package version.
  *
- * Run it after `npm run dist:win`, or use `npm run release:win`, which does all
- * three steps: build, sync, and rebuild the site.
+ * Run it after signing dist/Polaris-Setup-<version>.exe.
  */
 
 const crypto = require('node:crypto')
+const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -21,20 +21,7 @@ const root = path.resolve(__dirname, '..')
 const pkg = require(path.join(root, 'package.json'))
 const distDir = path.join(root, 'dist')
 const outDir = path.join(root, 'site', 'public', 'downloads')
-const preferred = path.join(distDir, `Polaris-Setup-${pkg.version}.exe`)
-
-function installerCandidates() {
-  if (!fs.existsSync(distDir)) return []
-  const setup = fs
-    .readdirSync(distDir)
-    .filter((name) => /^Polaris-Setup-.*\.exe$/i.test(name))
-    .map((name) => path.join(distDir, name))
-  if (fs.existsSync(preferred)) return [preferred, ...setup.filter((file) => file !== preferred)]
-  return setup
-    .map((file) => ({ file, mtime: fs.statSync(file).mtimeMs }))
-    .sort((a, b) => b.mtime - a.mtime)
-    .map((entry) => entry.file)
-}
+const source = path.join(distDir, `Polaris-Setup-${pkg.version}.exe`)
 
 function sha256(file) {
   return new Promise((resolve, reject) => {
@@ -46,12 +33,29 @@ function sha256(file) {
   })
 }
 
+function isAuthenticodeSigned(file) {
+  if (process.platform !== 'win32') return false
+  try {
+    const status = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        `(Get-AuthenticodeSignature -LiteralPath '${file.replace(/'/g, "''")}').Status`
+      ],
+      { encoding: 'utf8' }
+    ).trim()
+    return status === 'Valid'
+  } catch {
+    return false
+  }
+}
+
 async function main() {
-  const [source] = installerCandidates()
-  if (!source) {
+  if (!fs.existsSync(source)) {
     console.error(
-      `No NSIS installer found in ${distDir}.\n` +
-        `Run "npm run dist:win" on Windows first, then run this script again.`
+      `Expected signed installer not found: ${source}\n` +
+        `Run "npm run dist:win", sign it, then run this script again.`
     )
     process.exit(1)
   }
@@ -62,11 +66,16 @@ async function main() {
     process.exit(1)
   }
 
-  fs.mkdirSync(outDir, { recursive: true })
-  const target = path.join(outDir, 'Polaris-Setup.exe')
-  fs.copyFileSync(source, target)
+  if (!isAuthenticodeSigned(source)) {
+    console.error(
+      `${source} is not Authenticode-signed. Sign the installer before writing a signed manifest.`
+    )
+    process.exit(1)
+  }
 
-  const hash = await sha256(target)
+  fs.mkdirSync(outDir, { recursive: true })
+  const hash = await sha256(source)
+  const installerName = path.basename(source)
   const manifest = {
     product: 'Polaris Client',
     version: pkg.version,
@@ -75,17 +84,23 @@ async function main() {
     file: 'Polaris-Setup.exe',
     size: stat.size,
     sha256: hash,
-    signed: false,
+    signed: true,
     builtAt: new Date().toISOString(),
-    source: path.basename(source)
+    source: installerName
   }
-  fs.writeFileSync(path.join(outDir, 'latest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
-  fs.writeFileSync(path.join(outDir, 'Polaris-Setup.exe.sha256'), `${hash}  Polaris-Setup.exe\n`)
 
-  console.log(`Copied ${path.basename(source)} -> site/public/downloads/Polaris-Setup.exe`)
+  fs.writeFileSync(path.join(outDir, 'latest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+  fs.writeFileSync(path.join(outDir, 'Polaris-Setup.exe.sha256'), `${hash}  ${installerName}\n`)
+  fs.writeFileSync(
+    path.join(root, 'site', 'public', '_redirects'),
+    `/downloads/Polaris-Setup.exe https://github.com/eddddiwe/polaris-client/releases/download/v${pkg.version}/${installerName} 302\n`
+  )
+
+  console.log(`Wrote the ${pkg.version} download manifest for ${installerName}.`)
   console.log(`Size:   ${(stat.size / 1024 / 1024).toFixed(1)} MB`)
   console.log(`SHA256: ${hash}`)
-  console.log('Run "npm run build:site" to copy the download into out/site.')
+  console.log('The site redirect serves the GitHub release asset; no installer is copied into out/site.')
+  console.log('Run "npm run build:site" to copy the manifest and redirect into out/site.')
 }
 
 main().catch((error) => {

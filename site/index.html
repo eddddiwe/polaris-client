@@ -103,7 +103,7 @@
         <a class="brand" href="#top" aria-label="Polaris home">
           <img class="brand-mark" src="assets/polaris.svg" alt="" width="36" height="36" />
           <span class="brand-name">Polaris</span>
-          <span class="brand-version" data-site-version>0.4.6</span>
+          <span class="brand-version" data-site-version>0.6.1</span>
         </a>
         <nav class="site-nav" id="site-nav" aria-label="Main navigation">
           <a href="#performance">Performance</a>
@@ -228,9 +228,9 @@
             </div>
           </div>
           <aside class="release-bar">
-            <span class="release-tag">New in 0.4.6</span>
-            <p>Minor UI and reliability adjustments across the launcher.</p>
-            <a class="text-link" href="#game-ui">
+            <span class="release-tag">New in 0.6.1</span>
+            <p>Refined cosmic UI, painted wallpapers, and new Space Theme previews.</p>
+            <a class="text-link" href="https://github.com/eddddiwe/polaris-client/releases/tag/v0.6.1">
               See what changed
               <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
             </a>
@@ -756,7 +756,6 @@
             <button
               class="shot shot-span-4"
               type="button"
-              data-full="assets/screenshots/home.jpg"
               data-title="Home"
               data-caption="The active instance, performance stack, and launch controls in one view."
               aria-label="Open screenshot: Home"
@@ -768,7 +767,6 @@
             <button
               class="shot shot-span-2"
               type="button"
-              data-full="assets/screenshots/discover.jpg"
               data-title="Discover"
               data-caption="Search, filters, galleries, and every compatible version."
               aria-label="Open screenshot: Discover"
@@ -780,7 +778,6 @@
             <button
               class="shot shot-span-2"
               type="button"
-              data-full="assets/screenshots/mods.jpg"
               data-title="Mod updates"
               data-caption="Pinned hashes, update pills, and a per-instance mod index."
               aria-label="Open screenshot: Mod updates"
@@ -792,7 +789,6 @@
             <button
               class="shot shot-span-4"
               type="button"
-              data-full="assets/screenshots/performance.jpg"
               data-title="Performance plan"
               data-caption="The exact keys, flags, and memory that Polaris will write."
               aria-label="Open screenshot: Performance plan"
@@ -804,7 +800,6 @@
             <button
               class="shot shot-span-4"
               type="button"
-              data-full="assets/screenshots/logs.jpg"
               data-title="Game output"
               data-caption="Launch logs, without leaving the launcher."
               aria-label="Open screenshot: Game output"
@@ -816,7 +811,6 @@
             <button
               class="shot shot-span-2"
               type="button"
-              data-full="assets/screenshots/appearance.jpg"
               data-title="Appearance"
               data-caption="Three painted presets, five Space Themes, dim, blur, and accents."
               aria-label="Open screenshot: Appearance"
@@ -828,7 +822,6 @@
             <button
               class="shot shot-span-6"
               type="button"
-              data-full="assets/screenshots/instances.jpg"
               data-title="Instance library"
               data-caption="Separate game directories, mods, and performance policy."
               aria-label="Open screenshot: Instance library"
@@ -849,7 +842,7 @@
               <span class="eyebrow">06 · Install &amp; build</span>
               <h2 id="download-title">Take it for a spin.</h2>
               <p>
-                Polaris 0.4.6 ships as a per-user Windows installer built from this source. Linux
+                Polaris 0.6.1 ships as a per-user Windows installer built from this source. Linux
                 builders can produce an AppImage from the same checkout.
               </p>
               <ul class="download-facts">
@@ -873,13 +866,13 @@
                 </button>
               </div>
               <p class="download-note" data-download-note>
-                Unsigned NSIS installer · <span data-download-size>about 78 MB</span> · SHA-256
+                Signed NSIS installer · <span data-download-size>about 102 MB</span> · SHA-256
                 <code data-download-sha>generated when packaged</code>
               </p>
               <p class="download-note download-note-secondary">
-                Download Polaris-Setup.exe, then run it to install. The NSIS installer is per-user,
+                Download the Windows installer, then run it to install. The NSIS installer is per-user,
                 so there is no administrator prompt; remove it from Apps &amp; features. SmartScreen
-                may warn because the build is unsigned. Linux builders: run
+                may still warn because the certificate is self-signed. Linux builders: run
                 <code>npm run dist:linux</code> on Linux or WSL2.
               </p>
             </div>
@@ -901,7 +894,7 @@
           </div>
 
           <div class="download-meta">
-            <div><strong>Windows</strong><span>10/11 x64 · per-user NSIS installer · unsigned</span></div>
+            <div><strong>Windows</strong><span>10/11 x64 · per-user NSIS installer · signed (self-signed certificate)</span></div>
             <div><strong>Linux</strong><span>AppImage from source · Linux or WSL2 · experimental</span></div>
             <div><strong>License</strong><span>GPL-3.0-only · open source</span></div>
           </div>
@@ -978,19 +971,20 @@
             <details data-reveal>
               <summary>How do I install the Windows build?</summary>
               <p>
-                Download Polaris-Setup.exe from this page and run it. The NSIS installer is per-user
+                Download the Windows installer from this page and run it. The NSIS installer is per-user
                 and lets you choose a folder, so it does not need administrator rights. If SmartScreen
-                warns because the build is unsigned, verify the SHA-256 shown on this page, then choose
+                warns because the certificate is self-signed, verify the SHA-256 shown on this page, then choose
                 More info and Run anyway. Uninstall it from Settings → Apps.
               </p>
             </details>
             <details data-reveal>
-              <summary>Why is the build unsigned?</summary>
+              <summary>Is the build signed?</summary>
               <p>
-                The Windows installer and portable build are produced locally and are not code-signed,
-                so SmartScreen may warn. The SHA-256 is published in downloads/latest.json; verify the
-                file with <code>Get-FileHash .\Polaris-Setup.exe -Algorithm SHA256</code> before running
-                it. Sign with a certificate you control before distributing it more widely.
+                The 0.6.1 Windows installer is Authenticode-signed with the project's self-signed
+                certificate. It is trusted on the build machine but not publicly, so SmartScreen may
+                still warn. The SHA-256 is published in downloads/latest.json; verify the file with
+                <code>Get-FileHash .\Polaris-Setup-0.6.1.exe -Algorithm SHA256</code> before running it.
+                Use a publicly trusted certificate before distributing it more widely.
               </p>
             </details>
             <details data-reveal>
@@ -1104,13 +1098,13 @@
             <a class="brand" href="#top" aria-label="Polaris home">
               <img class="brand-mark" src="assets/polaris.svg" alt="" width="36" height="36" />
               <span class="brand-name">Polaris</span>
-              <span class="brand-version" data-site-version>0.4.6</span>
+              <span class="brand-version" data-site-version>0.6.1</span>
             </a>
             <p>
               A performance-focused Minecraft launcher for Windows, with Linux builds from source.
               Built with Electron, React, and a healthy distrust of default settings.
             </p>
-            <span class="footer-badge"><i class="status-dot" aria-hidden="true"></i><span data-site-version>0.4.6</span> · Aurora update</span>
+            <span class="footer-badge"><i class="status-dot" aria-hidden="true"></i><span data-site-version>0.6.1</span> · Aurora update</span>
           </div>
           <div class="footer-col">
             <h3>Explore</h3>
